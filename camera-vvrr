@@ -1,0 +1,1937 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>カメラトラッキング 3D空間 v4</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #fff;
+    font-family: system-ui, "Hiragino Sans", "Yu Gothic", sans-serif; user-select: none; }
+  #three { display: block; width: 100vw; height: 100vh; }
+  #cam, #overlay { position: absolute; right: 12px; bottom: 12px; width: 240px; height: 180px;
+    border-radius: 12px; transform: scaleX(-1); z-index: 3; }
+  #cam { object-fit: cover; border: 2px solid #ffffff44; }
+  #overlay { pointer-events: none; }
+  #cam, #overlay { opacity: 0; transition: opacity .2s; }
+  body.show-cam #cam, body.show-cam #overlay { opacity: 1; }
+  #hud { display: none; position: absolute; left: 16px; top: 16px; z-index: 4; background: #0009; padding: 14px 16px;
+    border-radius: 12px; font-size: 14px; line-height: 1.9; max-width: 340px; }
+  #hud h1 { font-size: 16px; margin: 0 0 6px; color: #4fd1ff; }
+  kbd { background: #ffffff22; border-radius: 4px; padding: 0 6px; font-family: inherit; }
+  #gesture { font-size: 20px; font-weight: bold; margin-top: 8px; color: #ffd166; min-height: 28px; }
+  #dist { font-size: 13px; color: #b8f2ff; }
+  #status { font-size: 12px; opacity: .8; margin-top: 4px; }
+  #start { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; background: #05080fe6; text-align: center; padding: 20px; }
+  #start p { max-width: 520px; line-height: 1.8; margin: 0; }
+  #start button { font-size: 18px; padding: 14px 32px; border: 0; border-radius: 999px;
+    background: #4fd1ff; color: #012; font-weight: bold; cursor: pointer; }
+  #score { position: absolute; right: 16px; top: 16px; z-index: 4; font-size: 20px; font-weight: bold;
+    background: #0009; padding: 8px 16px; border-radius: 10px; }
+  #msg { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); z-index: 4; font-size: 32px;
+    font-weight: bold; color: #ffd166; text-shadow: 0 2px 8px #000; pointer-events: none; }
+  #menuBtn { position: absolute; left: 12px; top: 12px; z-index: 5; font-size: 13px; padding: 6px 12px;
+    border: 0; border-radius: 999px; background: #0009; color: #fff; cursor: pointer; }
+  body.show-menu #hud { display: block; }
+</style>
+</head>
+<body>
+
+<div id="score"></div>
+<div id="msg"></div>
+<button id="menuBtn">☰ メニュー</button>
+<div id="hud">
+  <h1>遊び場トラッキング空間</h1>
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動<br>
+  <kbd>Z</kbd> 左に回転 / <kbd>C</kbd> 右に回転<br>
+  <kbd>Space</kbd> ジャンプ　🙌 両手を頭上へ：ジャンプ<br>
+  🙂 顔を上下に動かす：見上げ・見下ろし（止めれば自動で止まります）<br>
+  🙂 顔を左右に向ける：横を見る（少し動かすだけで向けます）<br>
+  🙂 顔を斜めに傾ける：視点も傾く<br>
+  <kbd>R</kbd> 顔の位置をリセット（正面を向いて押す）<br>
+    👋 手のひらを大きく上下に揺らすと前に歩く（さらに大きく速く揺らすとダッシュ）<br>
+  <kbd>P</kbd> カメラ映像の表示 / 非表示（初期は非表示＝自分の視点）<br>\n  ✊ グーで近くの物をつかむ → 動かしながらパーで落とす／その場でパーで離す<br>
+  <span style="opacity:.7;font-size:12px">マウスドラッグで視点を動かせます（左右・上下）</span>
+  ⚽🏀 コートのボールは、掴んで投げられます（ゴール・シュートで得点）<br>
+  ✌️ 物を持ってチョキで投げる／バスケは手を下に強く振るとドリブル<br>
+  🎳 ボーリングのレーンで、ボールを投げてピンを倒せます<br>
+  👌 親指と中指をつまむと、3m以内の近くの物を手元に引き寄せる<br>
+  🪑 机の上の小物は掴んで投げられます<br>
+  👌 OKの形で懐中電灯を手元に呼ぶ（もう一度OKで点灯切替・Lキーでも切替）<br>
+  🏀 体育館・ボーリング場・ボールプール（建物の中）、サッカー場・公園・休憩所（外）<br>
+  <div id="gesture">待機中</div>
+  <div id="dist"></div>
+  <div id="status"></div>
+</div>
+
+<video id="cam" autoplay playsinline muted></video>
+<canvas id="overlay" width="640" height="480"></canvas>
+
+<div id="start">
+  <h2 style="margin:0;color:#4fd1ff">3D空間へようこそ</h2>
+  <p>移動はWASD、回転はZとCです。カメラを使うと、腕や手がホログラムとして映り、顔の動きで見上げ・見下ろしもできます。<br>
+     カメラを使わない場合も、キーボードだけで操作できます。</p>
+  <button id="startBtn">開始する</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import { PoseLandmarker, HandLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const video = $("cam"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const statusEl = $("status"), gestureEl = $("gesture"), distEl = $("dist");
+const EYE = 1.6;
+
+/* ---------------- Three.js（軽量化済み） ---------------- */
+const RENDER_SCALE = 0.75;   // 描画の解像度（小さいほど軽い）
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+renderer.setPixelRatio(1);
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.setSize(innerWidth * RENDER_SCALE, innerHeight * RENDER_SCALE, false);
+renderer.domElement.id = "three";
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const FOG_COLOR = new THREE.Color(0xa9cfe8);
+scene.background = FOG_COLOR;
+
+const FOV = 60;
+const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.05, 300);
+camera.rotation.order = "YXZ";
+
+scene.add(new THREE.HemisphereLight(0xfff3c0, 0x3a3420, 0.8));
+const keyLight = new THREE.DirectionalLight(0xfff0c0, 0.7);
+keyLight.position.set(0.3, 1, 0.6);
+scene.add(keyLight);
+
+const palette = [0x4fd1ff, 0xff6fa8, 0xffd166, 0x7aff9a, 0xb59cff];
+const colliders = [];   // 円形の障害物（今は未使用）
+const rings = [];
+
+/* ---------------- Backrooms：迷路の壁・カーペット・天井・蛍光灯 ---------------- */
+const CELL = 4, GRID = 16, HALF = (CELL * GRID) / 2, WALL_H = 4.5, WALL_T = 0.15;
+let walls = [];   // 読み込み中の区画の壁
+let wallGrid = new Map();   // マスごとの壁の一覧
+function wallsAround(x, z) {
+  const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
+  const out = [];
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const l = wallGrid.get((gx + dx) + "," + (gz + dz));
+    if (l) for (const sg of l) out.push(sg);
+  }
+  return out;
+}
+// 頂点データをまとめて1つの形にする（描画を1回で済ませる）
+const P = [], N = [], K = [], PH = [];
+function quad(a, b, c, d, n, kind, phase) {
+  for (const v of [a, b, c, a, c, d]) {
+    P.push(v[0], v[1], v[2]); N.push(n[0], n[1], n[2]); K.push(kind); PH.push(phase);
+  }
+}
+function box(x0, x1, y0, y1, z0, z1, kind) {
+  quad([x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1], [1, 0, 0], kind, 0);
+  quad([x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [x0, y0, z0], [-1, 0, 0], kind, 0);
+  quad([x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [x0, y0, z1], [0, 0, 1], kind, 0);
+  quad([x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [0, 0, -1], kind, 0);
+}
+const LIGHTS = 6;        // シェーダーに渡す灯りの数
+let crouchBase = null, crouchGoal = 0, crouchAmt = 0;
+let armHist = [], armWalkSm = 0, lastWaveT = 0;
+const objects = [];
+let frameCount = 0;
+const panelPts = [];   // 読み込み中の区画の蛍光灯
+const lightArr = Array.from({ length: LIGHTS }, (_, i) =>
+  i < panelPts.length ? new THREE.Vector4(panelPts[i][0], panelPts[i][1], panelPts[i][2], panelPts[i][3])
+                      : new THREE.Vector4(0, -100, 0, 0));
+const roomUniforms = {
+  uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uFog: { value: FOG_COLOR },
+  uRes: { value: new THREE.Vector2(1, 1) }, uLights: { value: lightArr },
+  uFlashPos: { value: new THREE.Vector3() }, uFlashDir: { value: new THREE.Vector3(0, 0, -1) }, uFlashOn: { value: 0 }
+};
+const roomMat = new THREE.ShaderMaterial({
+  uniforms: roomUniforms,
+  side: THREE.DoubleSide,
+  vertexShader: `
+    attribute float aKind;
+    attribute float aPhase;
+    varying vec3 vW;
+    varying vec3 vN;
+    varying float vKind;
+    varying float vPhase;
+    void main() {
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vW = w.xyz;
+      vN = normalize(mat3(modelMatrix) * normal);
+      vKind = aKind;
+      vPhase = aPhase;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: `
+    precision highp float;
+    uniform float uTime;
+    uniform vec3 uCam;
+    uniform vec3 uFog;
+    uniform vec2 uRes;
+    uniform vec3 uFlashPos;
+    uniform vec3 uFlashDir;
+    uniform float uFlashOn;
+    uniform vec4 uLights[6];
+    varying vec3 vW;
+    varying vec3 vN;
+    varying float vKind;
+    varying float vPhase;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float hash1(float n) { return fract(sin(n) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p); vec2 f = fract(p);
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash(i), b = hash(i + vec2(1.0, 0.0));
+      float c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    float fbm(vec2 p) { return noise(p) * 0.65 + noise(p * 2.03) * 0.35; }
+    void main() {
+      // 蛍光灯そのもの：発光し、たまに点滅する
+      if (vKind > 2.5 && vKind < 3.5) {
+        float blink = step(0.985, hash1(floor(uTime * 4.0 + vPhase * 40.0)));
+        float on = 1.0 - 0.85 * blink;
+        gl_FragColor = vec4(vec3(1.0, 0.97, 0.84) * 1.6 * on, 1.0);
+        return;
+      }
+      vec3 col;
+      if (vKind < 0.5) {
+        // 黄色い壁紙：縦の模様、にじみ、床近くの汚れ、腰壁の帯
+        float s = abs(sin((vW.x + vW.z) * 14.0));
+        vec3 base = vec3(0.86, 0.85, 0.80);
+        col = mix(base, base * 0.84, smoothstep(0.75, 1.0, s));
+        float grime = fbm(vec2(vW.x + vW.z, vW.y) * vec2(4.0, 6.0));
+        col *= 0.88 + 0.22 * grime;
+        col *= mix(0.45, 1.0, smoothstep(0.0, 1.2, vW.y));
+        col *= mix(0.9, 1.05, step(0.5, fract(vW.y * 2.0)));
+        col = mix(col, vec3(0.25, 0.45, 0.65), step(vW.y, 1.0) * 0.9);   // 腰の高さの青い帯
+      } else if (vKind < 1.5) {
+        // カーペット：染みと繊維の粒
+        vec3 base = vec3(0.55, 0.58, 0.56);
+        float n = fbm(vW.xz * 3.0);
+        float stain = smoothstep(0.55, 0.75, fbm(vW.xz * 0.8 + 7.0));
+        col = base * (0.75 + 0.35 * n) * (1.0 - 0.35 * stain);
+        col *= 0.94 + 0.06 * noise(vW.xz * 60.0);
+      } else if (vKind < 2.5) {
+        // 天井タイル：格子とほこり
+        vec3 base = vec3(0.92, 0.92, 0.90);
+        float g = step(0.96, fract(vW.x * 0.5)) + step(0.96, fract(vW.z * 0.5));
+        col = base * (1.0 - 0.25 * g) * (0.9 + 0.1 * fbm(vW.xz * 4.0));
+      } else if (vKind < 4.5) {
+        // 木の床：板ごとに色が違い、木目があり、板の継ぎ目がある
+        float plank = floor(vW.z * 4.0);
+        float pv = hash(vec2(plank, 3.0));
+        float grain = noise(vec2(vW.x * 1.2, vW.z * 70.0 + pv * 40.0));
+        float rings = 0.5 + 0.5 * sin(vW.z * 50.0 + grain * 7.0 + pv * 10.0);
+        vec3 wood = mix(vec3(0.50, 0.32, 0.18), vec3(0.74, 0.52, 0.31), pv);
+        col = wood * (0.82 + 0.18 * rings) * (0.9 + 0.1 * grain);
+        col *= 1.0 - 0.25 * step(0.97, fract(vW.z * 4.0));
+        col *= 1.0 - 0.2 * step(0.985, fract(vW.x * 0.5));
+      } else if (vKind < 5.5) {
+        // 白線・ゴールやバックボード
+        col = vec3(0.92, 0.92, 0.90);
+      } else if (vKind < 7.5) {
+        // サッカーの芝
+        col = vec3(0.22, 0.42, 0.18) * (0.85 + 0.2 * noise(vW.xz * 12.0));
+      } else if (vKind < 8.5) {
+        // 外の芝生（ところどころ色が違う）
+        col = vec3(0.30, 0.52, 0.22) * (0.8 + 0.3 * fbm(vW.xz * 1.5));
+      } else if (vKind < 9.5) {
+        // 木の幹（樹皮）
+        col = vec3(0.35, 0.24, 0.14) * (0.8 + 0.3 * noise(vec2(vW.x * 20.0, vW.y * 4.0)));
+      } else if (vKind < 10.5) {
+        // ボーリングのレーン：明るい木目の板（板ごとに色が違う）と、中央の目印
+        float bv = hash(vec2(floor(vW.x * 10.0), 7.0));
+        col = mix(vec3(0.86, 0.66, 0.42), vec3(0.93, 0.76, 0.52), bv) * (0.96 + 0.04 * sin(vW.z * 60.0));
+        col *= 1.0 - 0.12 * step(0.97, fract(vW.x * 10.0));
+        float mark = step(0.97, fract(vW.z * 0.5)) * step(abs(vW.x), 0.25);
+        col = mix(col, vec3(0.25, 0.14, 0.07), mark * 0.5);
+      } else {
+        // ガター（溝）：暗い色
+        col = vec3(0.12, 0.12, 0.13);
+      }
+      // 各蛍光灯からの光（近いほど強く、面の向きにも依存）
+      vec3 light = vec3(0.8, 0.82, 0.85);
+      for (int i = 0; i < 6; i++) {
+        vec4 L = uLights[i];
+        if (L.y < -50.0) continue;
+        vec3 dl = L.xyz - vW;
+        float dd = dot(dl, dl);
+        float flick = 0.92 + 0.08 * sin(uTime * (2.0 + L.w * 3.0) + L.w * 20.0);
+        float rare = step(0.993, hash1(floor(uTime * 3.0 + L.w * 50.0)));
+        float on = flick * (1.0 - 0.9 * rare);
+        float nd = 0.25 + 0.75 * max(dot(normalize(dl), vN), 0.0);
+        light += vec3(1.0, 0.93, 0.72) * on * nd / (1.0 + dd * 0.6) * 1.1;
+      }
+      // 懐中電灯：円すい状に、遠くほど暗くなる光
+      if (uFlashOn > 0.5) {
+        vec3 fd = vW - uFlashPos;
+        float fl = length(fd);
+        vec3 fdn = fd / max(fl, 0.001);
+        float cone = smoothstep(0.80, 0.97, dot(fdn, uFlashDir));
+        float fat = 1.0 / (1.0 + fl * fl * 0.35);
+        light += vec3(1.0, 0.97, 0.9) * cone * fat * 2.2;
+      }
+      vec3 lit = col * light;
+      // 霧：遠くほど黄色く溶ける
+      float d = length(vW - uCam);
+      float fog = 0.0;
+      lit = mix(lit, uFog, fog);
+      // ビネット（周辺が暗い）とフィルムの粒
+      vec2 uv = gl_FragCoord.xy / uRes;
+      float vig = smoothstep(1.1, 0.35, length(uv - 0.5) * 1.25);
+      lit *= mix(0.85, 1.0, vig);   // 画面の端の暗さを弱める
+      lit += (hash(gl_FragCoord.xy + fract(uTime) * 100.0) - 0.5) * 0.03;
+      gl_FragColor = vec4(lit, 1.0);
+    }`
+});
+/* ---------------- コート（サッカー・バスケ）と得点 ---------------- */
+const ballGeoS = new THREE.SphereGeometry(0.12, 14, 10);
+const ballMatS = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4 });
+const ballGeoB = new THREE.SphereGeometry(0.12, 14, 10);
+const ballMatB = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.5 });
+const ballMatBowl = new THREE.MeshStandardMaterial({ color: 0x1a2a6a, roughness: 0.2 });
+const pinGeo = new THREE.CylinderGeometry(0.06, 0.09, 0.4, 10);
+const pinMat = new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.4 });
+const hoopGeo = new THREE.TorusGeometry(0.23, 0.02, 8, 24);
+const hoopMat = new THREE.MeshStandardMaterial({ color: 0xff5a1a, roughness: 0.4 });
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.6 });
+const courtSpawned = new Set();
+let scoreSoccer = 0, scoreBasket = 0, scoreBowl = 0, msgTimer = 0;
+const scoreEl = document.getElementById("score"), msgEl = document.getElementById("msg");
+// 敷地の配置（区画ごと）。外側は網で囲む
+const PARK_LAYOUT = {
+  "-2,-2": "gym", "-1,-2": "bowlhall", "0,-2": "poolhall", "1,-2": "soccer",
+  "-2,-1": "park", "-1,-1": "park", "0,-1": "rest", "1,-1": "basket",
+  "-2,0": "park", "-1,0": "park", "0,0": "spawn", "1,0": "park",
+  "-2,1": "park", "-1,1": "park", "0,1": "park", "1,1": "park"
+};
+const BUILDINGS = new Set(["gym", "bowlhall", "poolhall"]);
+const BUILD_RECTS = [];   // 建物の範囲（天井がある場所）
+const PARK_COURT = { gym: "basket", bowlhall: "bowl", poolhall: "pool", soccer: "soccer", basket: "basket" };
+let curIndoor = false;   // いま作っている区画が建物の中か
+function courtType(cx, cz) {
+  return PARK_COURT[PARK_LAYOUT[cx + "," + cz]] || null;
+}
+function strip(x0, z0, x1, z1, w) {
+  const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1;
+  const nx = (-dz / l) * w / 2, nz = (dx / l) * w / 2, y = 0.015;
+  quad([x0 + nx, y, z0 + nz], [x1 + nx, y, z1 + nz], [x1 - nx, y, z1 - nz], [x0 - nx, y, z0 - nz], [0, 1, 0], 5, 0);
+}
+function courtRect(cx, cz, hx, hz) {
+  const w = 0.12;
+  strip(cx - hx, cz - hz, cx + hx, cz - hz, w);
+  strip(cx + hx, cz - hz, cx + hx, cz + hz, w);
+  strip(cx + hx, cz + hz, cx - hx, cz + hz, w);
+  strip(cx - hx, cz + hz, cx - hx, cz - hz, w);
+  strip(cx, cz - hz, cx, cz + hz, w);               // センターライン
+}
+function courtCircle(cx, cz, r, n) {
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+    strip(cx + Math.cos(a0) * r, cz + Math.sin(a0) * r, cx + Math.cos(a1) * r, cz + Math.sin(a1) * r, 0.12);
+  }
+}
+const propGeo = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+const propMats = palette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+function spawnProp(x, y, z, i) {
+  const mesh = new THREE.Mesh(propGeo, propMats[Math.abs(i) % propMats.length]);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  objects.push({ mesh, r: 0.1, vel: new THREE.Vector3(), held: false, bounce: 0.3, prop: true, home: { x, y, z } });
+}
+// ボーリングの球の指穴
+const holeMat = new THREE.MeshStandardMaterial({ color: 0x050510, roughness: 0.3 });
+const holeGeo = new THREE.SphereGeometry(0.022, 8, 6);
+function addBowlHoles(mesh) {
+  for (const [x, y, z] of [[-0.02, 0.06, 0.08], [0.02, 0.06, 0.08], [0, 0.1, 0.07]]) {
+    const hole = new THREE.Mesh(holeGeo, holeMat);
+    hole.position.set(x, y, z);
+    mesh.add(hole);
+  }
+}
+// ラックに置かれたボーリングの球（投げられる）
+function spawnRackBall(x, y, z) {
+  const mesh = new THREE.Mesh(ballGeoB, ballMatBowl);
+  addBowlHoles(mesh);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  objects.push({ mesh, r: 0.12, vel: new THREE.Vector3(), held: false, bounce: 0.15, fric: 0.93, ball: true, prop: true, home: { x, y, z } });
+}
+function spawnPoolBall(x, y, z, i) {
+  const mesh = new THREE.Mesh(poolGeo, poolMats[i % poolMats.length]);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  objects.push({ mesh, r: 0.15, vel: new THREE.Vector3(), held: false, bounce: 0.4, prop: true, home: { x, y, z } });
+}
+const poolGeo = new THREE.SphereGeometry(0.15, 12, 8);
+const poolMats = palette.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.4 }));
+function spawnBall(sport, x, y, z, key, center) {
+  const mesh = new THREE.Mesh(sport === "soccer" ? ballGeoS : ballGeoB, sport === "soccer" ? ballMatS : sport === "bowl" ? ballMatBowl : ballMatB);
+  if (sport === "bowl") addBowlHoles(mesh);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  objects.push({ mesh, r: 0.12, vel: new THREE.Vector3(), held: false, bounce: sport === "basket" ? 0.82 : sport === "bowl" ? 0.15 : 0.6, fric: sport === "bowl" ? 0.93 : sport === "soccer" ? 0.6 : 0.7, ball: true, sport, chunk: key, center, home: { x, y, z }, scoredAt: -99, resetAt: 0, prevY: y });
+}
+// 体育館の壁（出入口の隙間あり）
+function addHall(wx, wz, W, H, segs) {
+  const h = WALL_H;
+  segs.push({ ax: wx - W, az: wz - H, bx: wx + W, bz: wz - H, h, kind: 0 });
+  segs.push({ ax: wx - W, az: wz + H, bx: wx - 2, bz: wz + H, h, kind: 0 });
+  segs.push({ ax: wx + 2, az: wz + H, bx: wx + W, bz: wz + H, h, kind: 0 });
+  segs.push({ ax: wx - W, az: wz - H, bx: wx - W, bz: wz + H, h, kind: 0 });
+  segs.push({ ax: wx + W, az: wz - H, bx: wx + W, bz: wz + H, h, kind: 0 });
+}
+// ベンチ（木の板と脚）。上に乗れて、ぶつかって通れない
+function addBench(x0, x1, z0, z1) {
+  const top = 0.45;
+  box(x0, x1, top - 0.05, top, z0, z1, 4);
+  for (const lx of [x0 + 0.1, x1 - 0.1]) for (const lz of [z0 + 0.1, z1 - 0.1]) {
+    box(lx - 0.04, lx + 0.04, 0, top - 0.05, lz - 0.04, lz + 0.04, 4);
+  }
+  curChunkDesks.push({ x0, x1, z0, z1, top });
+}
+// 柵（四角く囲む。手前側に入口）
+function addFence(wx, wz, hx, hz, segs, h = 1.4, gap = 2) {
+  if (curIndoor && h > 1) return;
+  const seg = (ax, az, bx, bz) => segs.push({ ax, az, bx, bz, h, kind: 5 });
+  seg(wx - hx, wz - hz, wx + hx, wz - hz);
+  seg(wx - hx, wz + hz, wx - gap, wz + hz);
+  seg(wx + gap, wz + hz, wx + hx, wz + hz);
+  seg(wx - hx, wz - hz, wx - hx, wz + hz);
+  seg(wx + hx, wz - hz, wx + hx, wz + hz);
+}
+function addCourt(type, cx, cz, segs, group) {
+  const wx = (cx * CHUNK + CHUNK / 2) * CELL, wz = (cz * CHUNK + CHUNK / 2) * CELL;
+  const key = cx + "," + cz;
+  const hall = type === "soccer" ? [14, 10] : type === "basket" ? [11.5, 8.5] : type === "pool" ? [8, 8] : [4, 12];
+  addBench(wx - hall[0] + 1, wx - hall[0] + 2.2, wz - 2, wz + 2);
+  addBench(wx + hall[0] - 2.2, wx + hall[0] - 1, wz - 2, wz + 2);
+  if (type === "pool") {
+    // ボールプール：低い仕切りの中に、色とりどりのボール
+    const P = 6;
+    addFence(wx, wz, P, P, segs, 0.8);
+    if (!courtSpawned.has(key)) {
+      courtSpawned.add(key);
+      for (let i = 0; i < 40; i++) {
+        spawnPoolBall(wx + (Math.random() - 0.5) * 2 * (P - 1), 0.6 + Math.random() * 2, wz + (Math.random() - 0.5) * 2 * (P - 1), i);
+      }
+    }
+    return;
+  }
+  if (type === "soccer") {
+    addFence(wx, wz, 13, 9, segs);
+    courtRect(wx, wz, 10, 6);
+    courtCircle(wx, wz, 1.8, 16);
+    for (const sd of [-1, 1]) {                     // ゴール（白い枠）
+      const x0 = wx + sd * 10, x1 = wx + sd * 11;
+      segs.push({ ax: x1, az: wz - 1.5, bx: x1, bz: wz + 1.5, h: 2.2, kind: 5 });
+      segs.push({ ax: x0, az: wz + 1.5, bx: x1, bz: wz + 1.5, h: 2.2, kind: 5 });
+      segs.push({ ax: x0, az: wz - 1.5, bx: x1, bz: wz - 1.5, h: 2.2, kind: 5 });
+    }
+    if (!courtSpawned.has(key)) { courtSpawned.add(key); spawnBall("soccer", wx, 0.12, wz, key, { x: wx, z: wz }); }
+  } else if (type === "bowl") {
+    addFence(wx, wz - 0.5, 3.4, 11.5, segs);
+    // レーンの両側のガター（低い壁）と、奥のピットの壁
+    for (const sd of [-1, 1]) segs.push({ ax: wx + sd * 0.7, az: wz - 9, bx: wx + sd * 0.7, bz: wz + 8, h: 0.3, kind: 11 });
+    segs.push({ ax: wx - 2, az: wz - 9.5, bx: wx + 2, bz: wz - 9.5, h: WALL_H, kind: 0 });
+    // ピットの手前に10本のピン（三角形）
+    for (let r = 0; r < 4; r++) for (let i = 0; i <= r; i++) {
+      spawnPin(wx + (i - r / 2) * 0.3, 0.2, wz - 7.5 - r * 0.35, key);
+    }
+    if (!courtSpawned.has(key)) { courtSpawned.add(key); spawnBall("bowl", wx, 0.12, wz + 7, key, { x: wx, z: wz }); spawnRackBall(wx - 3, 0.12, wz + 7); spawnRackBall(wx - 3, 0.12, wz + 5.5); }
+  } else {
+    addFence(wx, wz, 11, 7.5, segs);
+    courtRect(wx, wz, 7.5, 4.5);
+    courtCircle(wx, wz, 1.8, 16);
+    for (const sd of [-1, 1]) {                     // バスケのゴール
+      segs.push({ ax: wx + sd * 6.7, az: wz - 0.9, bx: wx + sd * 6.7, bz: wz + 0.9, h: 4.1, kind: 5 });
+      const ring = new THREE.Mesh(hoopGeo, hoopMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(wx + sd * 6.3, 3.05, wz);
+      group.add(ring);
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.0, 0.12), poleMat);
+      pole.position.set(wx + sd * 7.6, 1.5, wz);
+      group.add(pole);
+    }
+    if (!courtSpawned.has(key)) { courtSpawned.add(key); spawnBall("basket", wx, 0.12, wz, key, { x: wx, z: wz }); }
+  }
+}
+function spawnPin(x, y, z, key) {
+  const mesh = new THREE.Group();
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.05, 10), new THREE.MeshStandardMaterial({ color: 0xc81e1e, roughness: 0.4 }));
+  band.position.y = 0.09;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), pinMat);
+  head.position.y = 0.19;
+  mesh.add(new THREE.Mesh(pinGeo, pinMat), band, head);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  objects.push({ mesh, r: 0.2, vel: new THREE.Vector3(), held: false, bounce: 0.2, pin: true, chunk: key, home: { x, y, z }, down: false });
+}
+function resetLane(b) {
+  if (!b.held) { b.mesh.position.set(b.home.x, b.home.y, b.home.z); b.vel.set(0, 0, 0); }
+  for (const q of objects) {
+    if (!q.pin || q.chunk !== b.chunk || q.held) continue;
+    q.mesh.position.set(q.home.x, q.home.y, q.home.z);
+    q.mesh.rotation.set(0, 0, 0);
+    q.vel.set(0, 0, 0);
+    q.down = false;
+  }
+  b.rollStart = 0;
+  b.rollDown = 0;
+}
+// ボーリング：ボールがピンをはじき、倒れたピンを数える。1投ごとにレーンを戻す
+function updateBowling(now) {
+  for (const b of objects) {
+    if (b.sport !== "bowl") continue;
+    if (b.rollStart === undefined) { b.rollStart = 0; b.rollDown = 0; }
+    const pins = objects.filter((q) => q.pin && q.chunk === b.chunk);
+    const bsp = Math.hypot(b.vel.x, b.vel.z);
+    for (const q of pins) {
+      if (q.held) continue;
+      const dx = q.mesh.position.x - b.mesh.position.x, dz = q.mesh.position.z - b.mesh.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.32 && bsp > 0.3 && d > 1e-4) {
+        q.vel.x += (dx / d) * bsp * 0.9;
+        q.vel.z += (dz / d) * bsp * 0.9;
+        b.vel.x *= 0.6;
+        b.vel.z *= 0.6;
+      }
+      if (!q.down && Math.hypot(q.mesh.position.x - q.home.x, q.mesh.position.z - q.home.z) > 0.25) {
+        q.down = true;
+        q.mesh.rotation.z = Math.PI / 2;
+        scoreBowl++;
+        b.rollDown++;
+        if (b.rollDown === pins.length) showMsg("🎳 STRIKE!");
+      }
+    }
+    const moved = Math.hypot(b.mesh.position.x - b.home.x, b.mesh.position.z - b.home.z);
+    if (!b.held && b.rollStart === 0 && moved > 0.5) b.rollStart = now;
+    if (!b.held && b.rollStart) {
+      const t = now - b.rollStart;
+      if ((t > 2500 && bsp < 0.08) || t > 8000) resetLane(b);
+    }
+  }
+}
+// 長い壁を3m以下に分ける（当たり判定の取りこぼしを防ぐ）
+function splitLong(sg) {
+  const n = Math.max(1, Math.ceil(Math.hypot(sg.bx - sg.ax, sg.bz - sg.az) / 3));
+  if (n === 1) return [sg];
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t0 = i / n, t1 = (i + 1) / n;
+    out.push({ ax: sg.ax + (sg.bx - sg.ax) * t0, az: sg.az + (sg.bz - sg.az) * t0, bx: sg.ax + (sg.bx - sg.ax) * t1, bz: sg.az + (sg.bz - sg.az) * t1, h: sg.h, kind: sg.kind });
+  }
+  return out;
+}
+const pendingBalls = [];
+function updateOutOfCourt(now) {
+  for (let i = pendingBalls.length - 1; i >= 0; i--) {
+    const pb = pendingBalls[i];
+    if (now >= pb.at && chunks.has(pb.key)) {
+      spawnBall(pb.sport, pb.home.x, pb.home.y, pb.home.z, pb.key, pb.center);
+      pendingBalls.splice(i, 1);
+    }
+  }
+  for (let i = objects.length - 1; i >= 0; i--) {
+    const o = objects[i];
+    if (!o.sport || o.held) continue;
+    const lx = o.mesh.position.x - o.center.x, lz = o.mesh.position.z - o.center.z;
+    const out = o.sport === "bowl" ? (Math.abs(lx) > 2.6 || lz < -11 || lz > 10)
+      : o.sport === "soccer" ? (Math.abs(lx) > 12 || Math.abs(lz) > 8)
+      : (Math.abs(lx) > 9.5 || Math.abs(lz) > 6.5);
+    if (!out) continue;
+    scene.remove(o.mesh);
+    objects.splice(i, 1);
+    pendingBalls.push({ sport: o.sport, key: o.chunk, center: o.center, home: o.home, at: now + 3000 });
+  }
+}
+function showMsg(t) { msgEl.textContent = t; msgTimer = 1.5; }
+// 得点：サッカーはゴールに入ったら、バスケはリングを上から通ったら
+function updateGames(dt) {
+  msgTimer = Math.max(0, msgTimer - dt);
+  if (msgTimer <= 0 && msgEl.textContent) msgEl.textContent = "";
+  const now = performance.now();
+  for (const o of objects) {
+    if (!o.sport || o.sport === "bowl") continue;
+    const p = o.mesh.position;
+    if (o.resetAt && now >= o.resetAt) {
+      o.resetAt = 0;
+      if (!o.held) { p.set(o.home.x, o.home.y, o.home.z); o.vel.set(0, 0, 0); }
+    }
+    if (!o.held && !o.resetAt) {
+      if (o.sport === "soccer") {
+        const lx = p.x - o.center.x, lz = p.z - o.center.z;
+        if (Math.abs(lx) > 10 && Math.abs(lz) < 1.5 && p.y < 2.2 && now - o.scoredAt > 2500) {
+          scoreSoccer++; o.scoredAt = now; o.resetAt = now + 2000; showMsg("⚽ GOAL!");
+        }
+      } else {
+        for (const sd of [-1, 1]) {
+          const dx = p.x - (o.center.x + sd * 6.3), dz = p.z - o.center.z;
+          if (o.prevY > 3.05 && p.y <= 3.05 && Math.hypot(dx, dz) < 0.2 && now - o.scoredAt > 2500) {
+            scoreBasket += 2; o.scoredAt = now; o.resetAt = now + 2000; showMsg("🏀 SHOOT! +2"); break;
+          }
+        }
+      }
+    }
+    o.prevY = p.y;
+  }
+  updateBowling(now);
+  updateOutOfCourt(now);
+  scoreEl.textContent = "⚽ " + scoreSoccer + "　🏀 " + scoreBasket + "　🎳 " + scoreBowl;
+}
+
+/* ---------------- 懐中電灯（OKの形で手元に呼ぶ） ---------------- */
+const flashGroup = new THREE.Group();
+{
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 }));
+  body.rotation.x = Math.PI / 2;
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.025, 0.02, 12), new THREE.MeshBasicMaterial({ color: 0xffffee }));
+  lens.rotation.x = Math.PI / 2;
+  lens.position.z = 0.09;
+  flashGroup.add(body, lens);
+}
+flashGroup.visible = false;
+scene.add(flashGroup);
+const flashLight = new THREE.SpotLight(0xfff3d0, 0, 25, 0.45, 0.5, 1.5);
+const flashTarget = new THREE.Object3D();
+scene.add(flashLight, flashTarget);
+flashLight.target = flashTarget;
+const flash = { held: false, on: false, k: 0, okFrames: 0, okLock: 0, init: false, dir: new THREE.Vector3(0, 0, -1), pos: new THREE.Vector3() };
+function isOK(h) {
+  const len = Math.hypot(h[9].x - h[0].x, h[9].y - h[0].y);
+  return Math.hypot(h[4].x - h[8].x, h[4].y - h[8].y) < 0.3 * len && fingerUp(h, 12, 10) && fingerUp(h, 16, 14) && fingerUp(h, 20, 18);
+}
+function setFlashOn(v) { flash.on = v; }
+function updateFlash() {
+  const hands = handLM?.landmarks ?? [];
+  flash.okLock = Math.max(0, flash.okLock - 1);
+  let okK = -1;
+  for (let k = 0; k < 2; k++) if (hands[k] && !hands[k].stale && isOK(hands[k])) okK = k;
+  flash.okFrames = okK >= 0 ? flash.okFrames + 1 : 0;
+  if (okK >= 0 && flash.okFrames >= 3 && flash.okLock === 0) {
+    if (!flash.held) { flash.held = true; flash.on = true; flash.k = okK; }   // 手元に呼ぶ
+    else { flash.on = !flash.on; }                                             // もう一度で点灯切替
+    flash.okLock = 30;
+  }
+  // 持っている間は、手のひらの中央に、指先の向きに合わせて持つ
+  if (flash.held && handRigs[flash.k].group.visible) {
+    avatar.updateMatrixWorld(true);
+    const wr = avatar.localToWorld(handVec[flash.k][0].clone());
+    const kn = avatar.localToWorld(handVec[flash.k][9].clone());
+    const dir = kn.clone().sub(wr).normalize();
+    const grip = wr.clone().lerp(kn, 0.5);                  // 手のひらの中央
+    const beam = grip.clone().addScaledVector(dir, 0.13);   // 光の出口（レンズ）
+    const center = grip.clone().addScaledVector(dir, 0.04); // 本体の中心
+    const k = flash.init ? 0.6 : 1;                         // 初回は一瞬で合わせる
+    flash.pos.lerp(beam, k);
+    flash.dir.lerp(dir, k).normalize();
+    flash.init = true;
+    flashGroup.position.lerp(center, k);
+    flashGroup.lookAt(flashGroup.position.clone().add(flash.dir));
+  } else if (!flash.held) {
+    flash.init = false;
+  }
+  flashGroup.visible = flash.held;
+  flashLight.intensity = flash.held && flash.on ? 3 : 0;
+  flashLight.position.copy(flash.pos);
+  flashTarget.position.copy(flash.pos).addScaledVector(flash.dir, 5);
+  roomUniforms.uFlashPos.value.copy(flash.pos);
+  roomUniforms.uFlashDir.value.copy(flash.dir);
+  roomUniforms.uFlashOn.value = flash.held && flash.on ? 1 : 0;
+}
+
+/* ---------------- 学校（校舎）と外（木・芝生） ---------------- */
+// 校舎の範囲（x: -24〜24、z: -28〜-4）。出発地点は校舎の前の外
+const SCHOOL = { x0: 0, x1: 0, z0: 0, z1: 0 };   // 校舎は作らない
+const schoolSegs = [], schoolDesks = [], schoolPanels = [];
+function insideSchool(x, z) {
+  return BUILD_RECTS.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1);
+}
+// 壁を4m以下に分けて登録（区画ごとに振り分けやすくする）
+function pushSeg(ax, az, bx, bz) {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
+  for (let i = 0; i < n; i++) {
+    const t0 = i / n, t1 = (i + 1) / n;
+    schoolSegs.push({ ax: ax + (bx - ax) * t0, az: az + (bz - az) * t0, bx: ax + (bx - ax) * t1, bz: az + (bz - az) * t1, h: WALL_H, kind: 0 });
+  }
+}
+// 直線の壁に、ドアなどの隙間をあける。horizontal＝x方向の壁（z が固定）
+function wallWithGaps(fixed, a0, a1, gaps, horizontal) {
+  const line = (s0, e0) => (horizontal ? pushSeg(s0, fixed, e0, fixed) : pushSeg(fixed, s0, fixed, e0));
+  let cur = a0;
+  for (const [g0, g1] of [...gaps].sort((p, q) => p[0] - q[0])) {
+    if (g0 > cur) line(cur, g0);
+    cur = g1;
+  }
+  if (cur < a1) line(cur, a1);
+}
+function buildSchoolPlan() {
+  const { x0, x1, z0, z1 } = SCHOOL;
+  const corS = -13, corN = -16;   // 廊下（南の壁・北の壁）
+  // 外壁（正面は入口の隙間）
+  wallWithGaps(z1, x0, x1, [[-2, 2]], true);
+  wallWithGaps(z0, x0, x1, [], true);
+  wallWithGaps(x0, z0, z1, [], false);
+  wallWithGaps(x1, z0, z1, [], false);
+  // 廊下の両側の壁（各教室の扉）
+  const doors = [];
+  for (let i = 0; i < 8; i++) doors.push([x0 + i * 6 + 2.2, x0 + i * 6 + 3.8]);
+  wallWithGaps(corS, x0, x1, doors, true);
+  wallWithGaps(corN, x0, x1, doors, true);
+  // 教室どうしの仕切り
+  for (let i = 1; i < 8; i++) { const xp = x0 + i * 6; pushSeg(xp, corS, xp, z1); pushSeg(xp, z0, xp, corN); }
+  // 教室の机（各9席）と照明
+  const rooms = [];
+  for (let i = 0; i < 8; i++) {
+    rooms.push({ cx: x0 + i * 6 + 3, cz: (corS + z1) / 2 });
+    rooms.push({ cx: x0 + i * 6 + 3, cz: (z0 + corN) / 2 });
+  }
+  for (const r of rooms) {
+    schoolPanels.push([r.cx, WALL_H - 0.02, r.cz, Math.random()]);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const dx = r.cx + a * 1.8, dz = r.cz + b * 1.6;
+      schoolDesks.push({ x0: dx - 0.35, x1: dx + 0.35, z0: dz - 0.3, z1: dz + 0.3, top: 0.75, dx, dz });
+    }
+  }
+  for (let x = x0 + 3; x < x1; x += 6) schoolPanels.push([x, WALL_H - 0.02, -14.5, Math.random()]);
+}
+const inRect = (x, z, b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1;
+function chunkBounds(cx, cz) {
+  return { x0: cx * CHUNK * CELL, x1: (cx + 1) * CHUNK * CELL, z0: cz * CHUNK * CELL, z1: (cz + 1) * CHUNK * CELL };
+}
+// 机を、天板と4本の脚で作る
+function deskBox(x0, x1, z0, z1, top) {
+  quad([x0, top, z0], [x0, top, z1], [x1, top, z1], [x1, top, z0], [0, 1, 0], 4, 0);
+  box(x0, x1, top - 0.05, top, z0, z1, 4);
+  for (const lx of [x0 + 0.05, x1 - 0.05]) for (const lz of [z0 + 0.05, z1 - 0.05]) {
+    box(lx - 0.02, lx + 0.02, 0, top - 0.05, lz - 0.02, lz + 0.02, 4);
+  }
+}
+// 学校の床・天井（区画の中で、校舎にかかる部分だけ）
+function addSchoolCover(cx, cz) {
+  const b = chunkBounds(cx, cz);
+  const x0 = Math.max(b.x0, SCHOOL.x0), x1 = Math.min(b.x1, SCHOOL.x1);
+  const z0 = Math.max(b.z0, SCHOOL.z0), z1 = Math.min(b.z1, SCHOOL.z1);
+  if (x0 >= x1 || z0 >= z1) return;
+  quad([x0, WALL_H, z0], [x1, WALL_H, z0], [x1, WALL_H, z1], [x0, WALL_H, z1], [0, -1, 0], 2, 0);   // 天井
+  quad([x0, 0.004, z0], [x0, 0.004, z1], [x1, 0.004, z1], [x1, 0.004, z0], [0, 1, 0], 1, 0);       // 廊下・教室の床
+}
+// 木（幹は壁として当たる。葉は重ねた球）
+const treeTrunkGeo = new THREE.CylinderGeometry(0.15, 0.22, 2.6, 8);
+const treeLeafGeo = new THREE.IcosahedronGeometry(1.2, 1);
+const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 0.9 });
+const treeLeafMats = [0x3f7a35, 0x4d8a3e, 0x2f6b2c].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, flatShading: true }));
+function addTree(x, z, group, segs, i) {
+  const trunk = new THREE.Mesh(treeTrunkGeo, treeTrunkMat);
+  trunk.position.set(x, 1.3, z);
+  group.add(trunk);
+  for (const [dx, dy, dz, r] of [[0, 3.2, 0, 1.0], [0.5, 3.9, 0.3, 0.8], [-0.4, 3.7, -0.2, 0.75]]) {
+    const leaf = new THREE.Mesh(treeLeafGeo, treeLeafMats[i % treeLeafMats.length]);
+    leaf.position.set(x + dx, dy, z + dz);
+    leaf.scale.setScalar(r);
+    group.add(leaf);
+  }
+  // 幹にぶつかる（四角い壁として）
+  const h = 0.25;
+  segs.push({ ax: x - h, az: z - h, bx: x + h, bz: z - h, h: 3, kind: 9 });
+  segs.push({ ax: x - h, az: z + h, bx: x + h, bz: z + h, h: 3, kind: 9 });
+  segs.push({ ax: x - h, az: z - h, bx: x - h, bz: z + h, h: 3, kind: 9 });
+  segs.push({ ax: x + h, az: z - h, bx: x + h, bz: z + h, h: 3, kind: 9 });
+}
+// 区画に、校舎・机・照明・木を入れる
+function addSchool(cx, cz, segs, group, panels) {
+  const b = chunkBounds(cx, cz);
+  const inChunk = (x, z) => inRect(x, z, b);
+  for (const sg of schoolSegs) if (inChunk((sg.ax + sg.bx) / 2, (sg.az + sg.bz) / 2)) segs.push(sg);
+  for (const d of schoolDesks) {
+    if (!inChunk(d.dx, d.dz)) continue;
+    deskBox(d.x0, d.x1, d.z0, d.z1, d.top);
+    curChunkDesks.push(d);
+  }
+  for (const pnl of schoolPanels) if (inChunk(pnl[0], pnl[2])) panels.push(pnl);
+  // 外の木（校舎と出発地点の周りは避ける）
+  if (cx === 0 && cz === 0) return;
+  for (let k = 0; k < 2; k++) {
+    if (hash3(cx, cz, 30 + k) > 0.6) continue;
+    const x = b.x0 + 2 + hash3(cx, cz, 40 + k) * (CHUNK * CELL - 4);
+    const z = b.z0 + 2 + hash3(cx, cz, 50 + k) * (CHUNK * CELL - 4);
+    if (x > SCHOOL.x0 - 3 && x < SCHOOL.x1 + 3 && z > SCHOOL.z0 - 3 && z < SCHOOL.z1 + 3) continue;
+    addTree(x, z, group, segs, cx + cz + k);
+  }
+}
+
+/* ---------------- 無限に続く迷路（区画ごとに生成し、近いものだけ読み込む） ---------------- */
+const CHUNK = 8, LOAD_R = 2;     // 1区画は8×8マス、プレイヤーの周り5×5区画を読み込む
+const chunks = new Map();
+let lastPC = { x: NaN, z: NaN };
+// 座標から決まる乱数（同じ場所なら必ず同じ結果になるので、区画の境目もつながる）
+let desks = [];   // 読み込み中の机 { x0, x1, z0, z1, top }
+let curChunkDesks = [];   // 作っている区画の机（ベンチもここに入る）
+const deskSpawned = new Set();
+// (x,z) の真下にある机の天板の高さ（なければ地面の0）
+function floorAt(x, z, y) {
+  let f = 0;
+  for (const d of desks) {
+    if (x >= d.x0 && x <= d.x1 && z >= d.z0 && z <= d.z1 && y >= d.top - 0.1 && d.top > f) f = d.top;
+  }
+  return f;
+}
+// 机にぶつかったら、一番近い辺から外へ押し出す（flat のときは高さに関係なく押し出す）
+function resolveDesks(p, r, vel, flat) {
+  for (const d of desks) {
+    if (!flat && p.y >= d.top - 0.02) continue;
+    const x0 = d.x0 - r, x1 = d.x1 + r, z0 = d.z0 - r, z1 = d.z1 + r;
+    if (p.x <= x0 || p.x >= x1 || p.z <= z0 || p.z >= z1) continue;
+    const c = [
+      { dist: p.x - x0, axis: "x", edge: x0 }, { dist: x1 - p.x, axis: "x", edge: x1 },
+      { dist: p.z - z0, axis: "z", edge: z0 }, { dist: z1 - p.z, axis: "z", edge: z1 }
+    ].sort((a, b) => a.dist - b.dist)[0];
+    if (c.axis === "x") {
+      p.x = c.edge;
+      if (vel) { const toward = c.edge === x0 ? vel.x > 0 : vel.x < 0; if (toward) vel.x = -vel.x * 0.5; }
+    } else {
+      p.z = c.edge;
+      if (vel) { const toward = c.edge === z0 ? vel.z > 0 : vel.z < 0; if (toward) vel.z = -vel.z * 0.5; }
+    }
+  }
+}
+function hash3(x, y, salt) {
+  const h = Math.sin(x * 12.9898 + y * 78.233 + salt * 37.719) * 43758.5453;
+  return h - Math.floor(h);
+}
+function buildChunk(cx, cz) {
+  P.length = 0; N.length = 0; K.length = 0; PH.length = 0;
+  const segs = [], panels = [];
+  const group = new THREE.Group();
+  const court = courtType(cx, cz);
+  const layout = PARK_LAYOUT[cx + "," + cz] || "park";
+  const building = BUILDINGS.has(layout);
+  curIndoor = building;
+  const g0x = cx * CHUNK, g0z = cz * CHUNK;
+  const clearOfSpawn = (mx, mz) => Math.hypot(mx, mz - 8) > 9;   // 出発地点の周りは壁を置かない（前に進めるように広く空ける）
+  const chunkDesks = [];
+  curChunkDesks = chunkDesks;
+  if (building) addBuildingWalls(cx, cz, segs);
+  addParkContent(layout, cx, cz, segs, group, panels);
+  if (court) addCourt(court, cx, cz, segs, group);   // コート（体育館・サッカー・バスケ・ボーリング・プール）
+  // 壁・柵を描く（建物の壁、コートの柵、ゴール、木の幹など）
+  for (const sg of segs) {
+    const h = sg.h || WALL_H, kd = sg.kind || 0;
+    if (Math.abs(sg.az - sg.bz) < 1e-6) box(sg.ax, sg.bx, 0, h, sg.az - WALL_T / 2, sg.az + WALL_T / 2, kd);
+    else box(sg.ax - WALL_T / 2, sg.ax + WALL_T / 2, 0, h, sg.az, sg.bz, kd);
+  }
+  const x0 = g0x * CELL, x1 = (g0x + CHUNK) * CELL, z0 = g0z * CELL, z1 = (g0z + CHUNK) * CELL;
+  quad([x0, 0, z0], [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [0, 1, 0], court === "soccer" ? 7 : court === "bowl" ? 10 : (court === "basket" || court === "pool") ? 4 : 8, 0);              // 床
+  if (building) quad([x0, WALL_H, z0], [x1, WALL_H, z0], [x1, WALL_H, z1], [x0, WALL_H, z1], [0, -1, 0], 2, 0); // 建物の天井
+  for (const [px, y, pz, ph] of panels) {
+    quad([px - 0.6, y, pz - 0.3], [px + 0.6, y, pz - 0.3], [px + 0.6, y, pz + 0.3], [px - 0.6, y, pz + 0.3], [0, -1, 0], 3, ph);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute("aKind", new THREE.Float32BufferAttribute(K, 1));
+  geo.setAttribute("aPhase", new THREE.Float32BufferAttribute(PH, 1));
+  const mesh = new THREE.Mesh(geo, roomMat);
+  mesh.frustumCulled = false;
+  group.add(mesh);
+  scene.add(group);
+  return { group, segs, panels, desks: chunkDesks };
+}
+// プレイヤーが区画をまたいだときだけ、読み込み範囲を作り直す
+// 当たり判定の壁を1つ登録（3m以下に分けて登録済み）
+function addWallPiece(pc) {
+  walls.push(pc);
+  const key = Math.floor((pc.ax + pc.bx) / 2 / CELL) + "," + Math.floor((pc.az + pc.bz) / 2 / CELL);
+  if (!wallGrid.has(key)) wallGrid.set(key, []);
+  wallGrid.get(key).push(pc);
+}
+// 建物の外壁（手前に出入口）
+function addBuildingWalls(cx, cz, segs) {
+  const b = chunkBounds(cx, cz), h = WALL_H, gapW = 2.5, mx = (b.x0 + b.x1) / 2;
+  segs.push({ ax: b.x0, az: b.z0, bx: b.x1, bz: b.z0, h, kind: 0 });
+  segs.push({ ax: b.x0, az: b.z1, bx: mx - gapW, bz: b.z1, h, kind: 0 });
+  segs.push({ ax: mx + gapW, az: b.z1, bx: b.x1, bz: b.z1, h, kind: 0 });
+  segs.push({ ax: b.x0, az: b.z0, bx: b.x0, bz: b.z1, h, kind: 0 });
+  segs.push({ ax: b.x1, az: b.z0, bx: b.x1, bz: b.z1, h, kind: 0 });
+}
+// 公園・休憩所の中身（木・ベンチ・屋根）
+function addParkContent(layout, cx, cz, segs, group, panels) {
+  const b = chunkBounds(cx, cz);
+  const ox = (b.x0 + b.x1) / 2, oz = (b.z0 + b.z1) / 2;
+  if (layout === "park") {
+    addTree(ox - 9, oz - 7, group, segs, 1);
+    addTree(ox + 8, oz + 6, group, segs, 2);
+    addTree(ox + 10, oz - 9, group, segs, 0);
+    addBench(ox - 2, ox + 2, oz + 3, oz + 3.8);
+    addBench(ox + 5, ox + 9, oz - 4, oz - 3.2);
+  } else if (layout === "rest") {
+    // 休憩所：屋根と柱、その下のベンチ
+    for (const [dx, dz] of [[-4, -3], [4, -3], [-4, 3], [4, 3]]) {
+      box(ox + dx - 0.15, ox + dx + 0.15, 0, 3, oz + dz - 0.15, oz + dz + 0.15, 4);
+    }
+    quad([ox - 5, 3, oz - 4], [ox - 5, 3, oz + 4], [ox + 5, 3, oz + 4], [ox + 5, 3, oz - 4], [0, 1, 0], 4, 0);
+    addBench(ox - 3.5, ox + 3.5, oz - 2.5, oz - 1.7);
+    addBench(ox - 3.5, ox + 3.5, oz + 1.7, oz + 2.5);
+    addTree(ox - 12, oz + 10, group, segs, 1);
+    addTree(ox + 12, oz - 10, group, segs, 2);
+  } else if (layout === "spawn") {
+    // 出発地点：何も置かない（芝だけ）
+  } else if (BUILDINGS.has(layout)) {
+    // 建物の中：照明（天井の蛍光灯）
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      panels.push([ox + i * 10, WALL_H - 0.02, oz + j * 10, Math.random()]);
+    }
+  } else {
+    // 外のコート（サッカー・バスケ）の周りの木
+    addTree(b.x0 + 3, b.z0 + 3, group, segs, 0);
+    addTree(b.x1 - 3, b.z1 - 3, group, segs, 1);
+  }
+}
+// 網（敷地の外周）：当たり判定と、見えるネット
+const NET = { x0: -64, x1: 64, z0: -64, z1: 64 };
+const netCanvas = document.createElement("canvas");
+netCanvas.width = 64; netCanvas.height = 64;
+const nctx = netCanvas.getContext("2d");
+nctx.strokeStyle = "rgba(255,255,255,0.95)"; nctx.lineWidth = 4;
+nctx.beginPath(); nctx.moveTo(0, 0); nctx.lineTo(64, 64); nctx.moveTo(64, 0); nctx.lineTo(0, 64); nctx.stroke();
+const netTexture = new THREE.CanvasTexture(netCanvas);
+netTexture.wrapS = netTexture.wrapT = THREE.RepeatWrapping;
+function addNetFence() {
+  const h = 3;
+  const sides = [
+    [NET.x0, NET.z0, NET.x1, NET.z0], [NET.x0, NET.z1, NET.x1, NET.z1],
+    [NET.x0, NET.z0, NET.x0, NET.z1], [NET.x1, NET.z0, NET.x1, NET.z1]
+  ];
+  for (const [ax, az, bx, bz] of sides) {
+    for (const pc of splitLong({ ax, az, bx, bz, h, kind: 5 })) addWallPiece(pc);
+    const len = Math.hypot(bx - ax, bz - az);
+    const tex = netTexture.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(len / 2, 1.5);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, alphaTest: 0.3 });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(len, h), mat);
+    mesh.position.set((ax + bx) / 2, h / 2, (az + bz) / 2);
+    if (Math.abs(az - bz) < 1e-6) mesh.rotation.y = 0; else mesh.rotation.y = Math.PI / 2;
+    scene.add(mesh);
+  }
+}
+// 敷地の区画は最初にすべて作る（以後は作り直さない）
+const PARK_MIN = -2, PARK_MAX = 1;
+let parkBuilt = false;
+function updateChunks() {
+  if (parkBuilt) return;
+  parkBuilt = true;
+  for (let cz = PARK_MIN; cz <= PARK_MAX; cz++) for (let cx = PARK_MIN; cx <= PARK_MAX; cx++) {
+    chunks.set(cx + "," + cz, buildChunk(cx, cz));
+    if (BUILDINGS.has(PARK_LAYOUT[cx + "," + cz])) BUILD_RECTS.push(chunkBounds(cx, cz));
+  }
+  walls = [];
+  wallGrid = new Map();
+  desks = [];
+  panelPts.length = 0;
+  for (const c of chunks.values()) {
+    for (const d of c.desks) desks.push(d);
+    for (const q of c.panels) panelPts.push(q);
+    for (const sg of c.segs) for (const pc of splitLong(sg)) addWallPiece(pc);
+  }
+  addNetFence();
+}
+
+// 壁との衝突（円として扱い、壁の外へ押し出す）
+function segDist(px, pz, sg) {
+  const vx = sg.bx - sg.ax, vz = sg.bz - sg.az;
+  const l2 = vx * vx + vz * vz;
+  const t = clamp(((px - sg.ax) * vx + (pz - sg.az) * vz) / l2, 0, 1);
+  return Math.hypot(px - (sg.ax + vx * t), pz - (sg.az + vz * t));
+}
+function wallNear(x, z, r) {
+  return wallsAround(x, z).some((sg) => segDist(x, z, sg) < r + WALL_T / 2);
+}
+function resolveWalls(p, r, vel) {
+  for (const sg of wallsAround(p.x, p.z)) {
+    const vx = sg.bx - sg.ax, vz = sg.bz - sg.az;
+    const l2 = vx * vx + vz * vz;
+    const t = clamp(((p.x - sg.ax) * vx + (p.z - sg.az) * vz) / l2, 0, 1);
+    const qx = sg.ax + vx * t, qz = sg.az + vz * t;
+    const dx = p.x - qx, dz = p.z - qz;
+    const d = Math.hypot(dx, dz), min = r + WALL_T / 2;
+    if (d < min) {
+      const nx = d > 1e-5 ? dx / d : 1, nz = d > 1e-5 ? dz / d : 0;
+      p.x = qx + nx * min;
+      p.z = qz + nz * min;
+      if (vel) {
+        const vn = vel.x * nx + vel.z * nz;
+        if (vn < 0) { vel.x -= 1.5 * vn * nx; vel.z -= 1.5 * vn * nz; }
+      }
+    }
+  }
+}
+
+/* ---------------- ホログラム（腕・手・体） ---------------- */
+const avatar = new THREE.Group();
+scene.add(avatar);
+
+const jointMat = new THREE.MeshStandardMaterial({ color: 0x34405e, roughness: 0.8 });
+const limbMat = new THREE.MeshStandardMaterial({ color: 0x34405e, roughness: 0.8 });
+const handMat = new THREE.PointsMaterial({ color: 0x7aff9a, size: 0.035 });
+const handLineMat = new THREE.LineBasicMaterial({ color: 0x7aff9a });
+
+// 関節（頭・肩・肘・手首）
+const JOINT_IDS = [0, 11, 12, 13, 14, 15, 16];
+const jointGeo = new THREE.SphereGeometry(0.04, 14, 10);
+const headGeo = new THREE.SphereGeometry(0.1, 16, 12);
+const joints = {};
+for (const id of JOINT_IDS) {
+  const m = new THREE.Mesh(id === 0 ? headGeo : jointGeo, jointMat);
+  avatar.add(m);
+  joints[id] = m;
+}
+
+// 上腕・前腕（円柱を2点間に配置）
+const LIMB_PAIRS = [[11, 13], [13, 15], [12, 14], [14, 16]];
+const limbGeo = new THREE.CylinderGeometry(0.03, 0.024, 1, 12);
+const limbs = LIMB_PAIRS.map(() => {
+  const m = new THREE.Mesh(limbGeo, limbMat);
+  avatar.add(m);
+  return m;
+});
+
+// 肩のライン・首
+const frameGeo = new THREE.BufferGeometry();
+const frameArr = new Float32Array(3 * 2 * 2 * 3);
+frameGeo.setAttribute("position", new THREE.BufferAttribute(frameArr, 3));
+avatar.add(new THREE.LineSegments(frameGeo, new THREE.LineBasicMaterial({ color: 0x4fd1ff })));
+
+// 手（点と線で表示）
+const HAND_CHAINS = [[0, 5, 6, 7, 8], [0, 9, 10, 11, 12], [0, 13, 14, 15, 16], [0, 17, 18, 19, 20]];
+const EDGES = [];
+for (const ch of HAND_CHAINS) for (let k = 0; k < ch.length - 1; k++) EDGES.push([ch[k], ch[k + 1]]);
+
+const handRigs = [0, 1].map(() => {
+  const group = new THREE.Group();
+  const pArr = new Float32Array(21 * 3);
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute("position", new THREE.BufferAttribute(pArr, 3));
+  group.add(new THREE.Points(pGeo, handMat));
+  // 掌の面：点と同じ位置データを使うので、手が動いても必ず一緒に動く
+  const palmGeo = new THREE.BufferGeometry();
+  palmGeo.setAttribute("position", pGeo.attributes.position);
+  palmGeo.setIndex([0, 1, 5, 0, 5, 9, 0, 9, 13, 0, 13, 17]);
+  group.add(new THREE.Mesh(palmGeo, new THREE.MeshBasicMaterial({
+    color: 0x7aff9a, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false
+  })));
+  const lArr = new Float32Array(EDGES.length * 2 * 3);
+  const lGeo = new THREE.BufferGeometry();
+  lGeo.setAttribute("position", new THREE.BufferAttribute(lArr, 3));
+  group.add(new THREE.LineSegments(lGeo, handLineMat));
+  group.visible = false;
+  avatar.add(group);
+  return { group, pArr, pGeo, lArr, lGeo };
+});
+// 点・線・掌は毎フレーム位置が変わるので、範囲外と誤判定されて消えないよう判定を切る
+avatar.traverse((o) => { o.frustumCulled = false; });
+
+// 距離の推定（実寸とカメラの画角から計算）
+const METRICS = { body: 0.9, hands: [0.6, 0.6] };
+const SHOULDER_M = 0.38, HAND_M = 0.10;   // 肩幅・手首〜中指の付け根の実寸（m）
+const FOCAL_K = 1.207;                     // 縦の画角約45°を想定した焦点距離係数
+function camDist(a, b, realM) {
+  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+  const len = Math.hypot((a.x - b.x) * aspect, a.y - b.y);
+  return len > 0.001 ? realM * FOCAL_K / len : null;
+}
+
+// 画面座標とカメラからの距離から、ホログラム上の位置を決める（投影が実際の映像と一致するよう奥行きで拡大縮小）
+const _v = new THREE.Vector3();
+function place(xn, yn, z) {
+  // カメラの画角そのもので投影する。映像全体が画面全体に対応するので、
+  // 実際の手の位置と画面上の位置が一致する（自分の視点）
+  const zc = clamp(z, -2.5, -0.35);
+  const d = -zc;
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const tanH = tanV * camera.aspect;
+  return _v.set((0.5 - xn) * 2 * tanH * d, (0.5 - yn) * 2 * tanV * d, zc);
+}
+const poseVec = []; // 体の関節用に再利用
+const armSm = {};
+const handSm = [null, null];
+for (let i = 0; i < 17; i++) poseVec.push(new THREE.Vector3());
+const handVec = [0, 1].map(() => Array.from({ length: 21 }, () => new THREE.Vector3()));
+
+const _dir = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+function placeLimb(mesh, a, b) {
+  _dir.subVectors(b, a);
+  const len = _dir.length();
+  mesh.visible = len > 0.001;
+  if (!mesh.visible) return;
+  mesh.position.copy(a).addScaledVector(_dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(_up, _dir.normalize());
+  mesh.scale.set(1, len, 1);
+}
+
+// 自分の視点：肩は視界の下側に固定し、腕は実際の動きの分だけ先が動く（鏡像ではない）
+const ANCHOR = {
+  11: new THREE.Vector3(-0.19, -0.5, -0.32),  // 自分の左肩（目線の約0.5m下・視界の左下）
+  12: new THREE.Vector3(0.19, -0.5, -0.32)    // 自分の右肩（目線の約0.5m下・視界の右下）
+};
+const L_UP = 0.30, L_FORE = 0.27;   // 上腕・前腕の実寸（m）
+let armK = 2.0, armKy = 2.0;        // 正規化された画面の動き → メートル（肩幅0.38mから算出）
+function updateScale(lm) {
+  const dsx = Math.abs(lm[11].x - lm[12].x);
+  if (dsx < 0.02) return;
+  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+  armK = smooth(armK, clamp(0.38 / dsx, 0.8, 8), 0.1);
+  armKy = armK / aspect;
+}
+
+// 肩からの相対的な動き（メートル）で手首の目標位置を決める
+// 腕が前に伸びると画面上では短く見えるので、短くなった分を奥行き（前方向）として足す
+function armPos(lm, id) {
+  const shIdx = id % 2 === 1 ? 11 : 12;
+  const sh = lm[shIdx], p = lm[id], a = ANCHOR[shIdx];
+  const dx = (sh.x - p.x) * armK;
+  const dy = (sh.y - p.y) * armKy;
+  const dzCam = (sh.z - p.z) * armK;            // 正＝前に出ている
+  const reach = L_UP + L_FORE;
+  const d2 = Math.hypot(dx, dy);
+  const fullZ = Math.sqrt(Math.max(0, reach * reach - d2 * d2));
+  const frontW = clamp(dzCam / 0.15, 0, 1);
+  return new THREE.Vector3(
+    a.x + dx,
+    a.y + dy,
+    depthZ(a.z - fullZ * frontW)
+  );
+}
+
+// 奥行き（カメラからの距離）を滑らかに最小0.45mに保つ（硬く止めると、近いときに潰れて揺れる）
+function depthZ(z) {
+  return -Math.min(Math.sqrt(z * z + 0.09), 2.5);
+}
+// 2関節の腕（肩・肘・手首）を、腕の長さを変えずに解く
+function solveArm(S, Wt, Et) {
+  const toW = Wt.clone().sub(S);
+  let d = toW.length();
+  if (d < 1e-4) { toW.set(0, -1, 0); d = 1e-4; }
+  const maxD = L_UP + L_FORE - 0.005;
+  if (d > maxD) { toW.setLength(maxD); d = maxD; }
+  const u = toW.clone().normalize();
+  const W = S.clone().addScaledVector(u, d);
+  // 肘の曲がる向きは、実際の肘の位置から決める（下向き・外向き）
+  const a = (L_UP * L_UP - L_FORE * L_FORE + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(L_UP * L_UP - a * a, 0));
+  const pole = Et.clone().sub(S);
+  pole.addScaledVector(u, -pole.dot(u));
+  if (pole.lengthSq() < 1e-6) pole.set(0, -1, 0);
+  pole.normalize();
+  const E = S.clone().addScaledVector(u, a).addScaledVector(pole, h);
+  return { E, W };
+}
+
+function updateAvatar(lm, hands) {
+  avatar.position.set(player.x, player.y, player.z);
+  avatar.rotation.y = player.yaw;
+
+  // 頭は表示しない。見えるのは両腕と両手だけ
+  for (const id of JOINT_IDS) joints[id].visible = false;
+  const armIds = [11, 12, 13, 14, 15, 16];
+  // 顔に手が触れている側は、肘・手首を直前の位置のまま保持する
+  const touching = { 11: false, 12: false };
+  if (lm && hands) {
+    hands.forEach((h) => {
+      if (!handNearFace(h)) return;
+      const d15 = Math.hypot(lm[15].x - h[0].x, lm[15].y - h[0].y);
+      const d16 = Math.hypot(lm[16].x - h[0].x, lm[16].y - h[0].y);
+      touching[(d15 < d16 ? 15 : 16) % 2 === 1 ? 11 : 12] = true;
+    });
+  }
+  // 腕：体の点が見えるときは体の関節から、見えないときは手のひらの位置と距離から曲げる
+  if (lm) updateScale(lm);
+  const poseOk = (id) => !!lm && lm[id].visibility > 0.5;
+  const armShown = { 11: false, 12: false };
+  for (const side of [11, 12]) {
+    const k = side === 12 ? 0 : 1;               // 画面の左の手＝自分の右手（右の腕）
+    const wristId = side === 11 ? 15 : 16, elbowId = side === 11 ? 13 : 14;
+    const poseArm = poseOk(side) && poseOk(elbowId) && poseOk(wristId);
+    const handOk = !!hands[k];
+    if (!poseArm && !handOk) continue;           // 腕も手も見えないときは表示しない
+    armShown[side] = true;
+    poseVec[side].copy(ANCHOR[side]);
+    if (touching[side]) continue;                // 顔に手が触れている間は直前の位置を保つ
+    let wristT, elbowT;
+    if (poseArm) {
+      wristT = armPos(lm, wristId);
+      elbowT = armPos(lm, elbowId);
+    } else {
+      // 体が映っていないときは、手のひらの位置と距離から手首の位置を決める
+      wristT = place(hands[k][0].x, hands[k][0].y, -METRICS.hands[k]).clone();
+      elbowT = ANCHOR[side].clone().add(new THREE.Vector3(side === 12 ? 0.2 : -0.2, -0.3, 0));
+    }
+    const r = solveArm(ANCHOR[side], wristT, elbowT);
+    poseVec[elbowId].copy(r.E);
+    poseVec[wristId].copy(r.W);
+  }
+  for (const id of armIds) {
+    const side = id % 2 === 1 ? 11 : 12;
+    joints[id].visible = armShown[side];
+    if (!armShown[side]) continue;
+    if (!armSm[id]) armSm[id] = poseVec[id].clone();
+    else armSm[id].lerp(poseVec[id], 0.7);
+    poseVec[id].copy(armSm[id]);
+    joints[id].position.copy(poseVec[id]);
+  }
+  LIMB_PAIRS.forEach(([a, b], i) => {
+    const side = a % 2 === 1 ? 11 : 12;
+    if (armShown[side]) placeLimb(limbs[i], poseVec[a], poseVec[b]);
+    else limbs[i].visible = false;
+  });
+  if (lm) {
+    poseVec[11].toArray(frameArr, 0);
+    poseVec[12].toArray(frameArr, 3);
+    frameGeo.attributes.position.needsUpdate = true;
+    frameGeo.setDrawRange(0, 2);
+  }
+
+  // 手：手首の位置から、手の形を実際の動きの分だけ広げる（腕が表示されているときだけ）
+  handRigs.forEach((rig, k) => {
+    const h = hands[k];
+    const side = k === 0 ? 12 : 11;
+    rig.group.visible = !!h && armShown[side];
+    if (!h || !armShown[side]) return;
+    const w = h[0];
+    const base = poseVec[k === 0 ? 16 : 15].clone();
+    const V = handVec[k];
+    h.forEach((p, i) => {
+      V[i].set(
+        base.x + (w.x - p.x) * armK,
+        base.y + (w.y - p.y) * armKy,
+        depthZ(base.z + (p.z - w.z) * armK * 0.7)
+      );
+    });
+    if (!handSm[k]) handSm[k] = V.map((v) => v.clone());
+    V.forEach((v, i) => { handSm[k][i].lerp(v, 0.7); v.copy(handSm[k][i]); });
+    V.forEach((v, i) => v.toArray(rig.pArr, i * 3));
+    EDGES.forEach(([a, b], i) => {
+      V[a].toArray(rig.lArr, i * 6);
+      V[b].toArray(rig.lArr, i * 6 + 3);
+    });
+    rig.pGeo.attributes.position.needsUpdate = true;
+    rig.lGeo.attributes.position.needsUpdate = true;
+  });
+}
+
+/* ---------------- プレイヤー状態 ---------------- */
+const player = { x: 0, z: 8, yaw: 0, y: EYE, vy: 0, onGround: true };
+const keys = {};
+let jumpWanted = false, dragging = false;
+let nodBase = null;
+let pitch = 0, pitchTarget = 0;
+let nodSm = null;
+let yawSm = null, yawBase = null, headYaw = 0, headYawTarget = 0;
+let rollSm = null, rollBase = null, roll = 0, rollTarget = 0, bodyBase = null;
+// 顔の傾き：両耳を結ぶ線の角度（まっすぐなら0）
+function headRollValue(lm) {
+  const e1 = lm[7], e2 = lm[8];
+  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+  let ex = (e1.x - e2.x) * aspect, ey = e1.y - e2.y;
+  if (ex < 0) { ex = -ex; ey = -ey; }
+  return Math.atan2(ey, ex);
+}
+// 顔の左右：鼻が両耳の中心からどれだけずれているか（耳の間隔で割って距離に依らない値にする）
+function headYawValue(lm) {
+  const n = lm[0], e1 = lm[7], e2 = lm[8];
+  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+  const earD = Math.hypot((e1.x - e2.x) * aspect, e1.y - e2.y);
+  if (earD < 0.01) return null;
+  return ((n.x - (e1.x + e2.x) / 2) * aspect) / earD;
+}
+function headValue(lm) {
+  const n = lm[0], e1 = lm[7], e2 = lm[8];
+  const aspect = (video.videoWidth || 640) / (video.videoHeight || 480);
+  // 画面の縦横比を揃えてから、耳の線と鼻の位置を測る
+  const ex = (e1.x - e2.x) * aspect, ey = e1.y - e2.y;
+  const earD = Math.hypot(ex, ey);
+  if (earD < 0.01) return null;
+  // 頭の「下」方向（耳の線に直角）を求める。首をかしげても値が変わらない
+  let dnx = -ey / earD, dny = ex / earD;
+  if (dny < 0) { dnx = -dnx; dny = -dny; }
+  const mx = ((e1.x + e2.x) / 2) * aspect, my = (e1.y + e2.y) / 2;
+  const nx = n.x * aspect - mx, ny = n.y - my;
+  return (nx * dnx + ny * dny) / earD;
+}
+
+addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  keys[e.code] = true;
+  if (e.code === "Space") jumpWanted = true;
+  if (e.code === "KeyR") { nodBase = null; nodSm = null; yawBase = null; yawSm = null; crouchBase = null; rollBase = null; rollSm = null; mousePitch = 0; }
+  if (e.code === "KeyP") document.body.classList.toggle("show-cam");
+  if (e.code === "KeyL") setFlashOn(!flash.on);
+  if (e.code === "KeyH") document.body.classList.toggle("show-menu");
+  if (e.code === "KeyE") toggleGrab();
+  if (e.code === "KeyF") throwHeld();
+});
+addEventListener("keyup", (e) => (keys[e.code] = false));
+renderer.domElement.addEventListener("pointerdown", () => (dragging = true));
+renderer.domElement.addEventListener("pointerup", () => (dragging = false));
+addEventListener("pointerup", () => (dragging = false));
+// マウスのドラッグ：左右は体の向き、上下は見上げ・見下ろし
+let mousePitch = 0;
+addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  player.yaw -= e.movementX * 0.003;
+  mousePitch = clamp(mousePitch - e.movementY * 0.003, -1.2, 0.8);
+});
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth * RENDER_SCALE, innerHeight * RENDER_SCALE, false);
+});
+
+/* ---------------- MediaPipe（カメラ検出） ---------------- */
+let poseLM = null, handLM = null, lastVideoTime = -1, detectors = null;
+let poseJumpArmed = true;
+
+async function loadModels() {
+  const vision = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+  const make = async (Cls, model, extra) => {
+    for (const delegate of ["GPU", "CPU"]) {
+      try {
+        return await Cls.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: model, delegate },
+          runningMode: "VIDEO", ...extra
+        });
+      } catch (e) { console.warn(delegate, e); }
+    }
+    throw new Error("モデルの読み込みに失敗しました");
+  };
+  return {
+    poseLandmarker: await make(PoseLandmarker,
+      "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+      { numPoses: 1 }),
+    handLandmarker: await make(HandLandmarker,
+      "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+      { numHands: 2, minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4 })
+  };
+}
+
+function drawOverlay() {
+  const w = overlay.width, h = overlay.height;
+  octx.clearRect(0, 0, w, h);
+  const lm = poseLM?.landmarks?.[0];
+  if (lm) {
+    octx.fillStyle = "#4fd1ff";
+    for (const i of JOINT_IDS) {
+      octx.beginPath(); octx.arc(lm[i].x * w, lm[i].y * h, 4, 0, Math.PI * 2); octx.fill();
+    }
+  }
+  octx.strokeStyle = "#7aff9a"; octx.lineWidth = 2;
+  for (const hand of handLM?.landmarks ?? []) {
+    if (!hand) continue;
+    for (const chain of HAND_CHAINS) {
+      octx.beginPath();
+      chain.forEach((i, k) => (k ? octx.lineTo : octx.moveTo).call(octx, hand[i].x * w, hand[i].y * h));
+      octx.stroke();
+    }
+  }
+}
+
+/* ---------------- 体の点の記憶・平滑化 ---------------- */
+let poseS = null;          // 平滑化・記憶した体の点（顔が隠れても直前の位置を使う）
+const memo = [];
+let poseMiss = 0;
+function updatePoseMemory(lm) {
+  if (!lm) { poseMiss++; if (poseMiss > 15) poseS = null; return; }
+  poseMiss = 0;
+  const out = [];
+  for (let i = 0; i < 17; i++) {
+    const p = lm[i];
+    if (p.visibility > 0.5) {
+      const prev = memo[i];
+      memo[i] = prev
+        ? { x: smooth(prev.x, p.x, 0.6), y: smooth(prev.y, p.y, 0.6), z: smooth(prev.z, p.z, 0.6) }
+        : { x: p.x, y: p.y, z: p.z };
+    }
+    out[i] = memo[i] ? { x: memo[i].x, y: memo[i].y, z: memo[i].z, visibility: 1 } : p;
+  }
+  poseS = out;
+}
+const smooth = (a, b, t) => a + (b - a) * t;
+
+// 手が顔に近いか（手首と鼻の距離）
+function handNearFace(h) {
+  const n = poseS?.[0];
+  if (!n || !h) return false;
+  return Math.hypot(h[0].x - n.x, h[0].y - n.y) < 0.12;
+}
+
+/* ---------------- 入力と推定 ---------------- */
+function readControl(dt) {
+  let move = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const strafe = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const turn = (keys.KeyZ ? 1 : 0) - (keys.KeyC ? 1 : 0);
+
+  const lm = poseS;
+  const hands = handLM?.landmarks ?? [];
+  // 手が顔にかかっているときは、顔の向きの判定を止める（画面が勝手に動かないように）
+  const faceHidden = hands.some((h) => h && !h.stale && handNearFace(h));
+  const labels = [];
+  if (move) labels.push(move > 0 ? "前進" : "後退");
+  if (strafe) labels.push(strafe > 0 ? "右移動" : "左移動");
+  if (turn) labels.push(turn > 0 ? "左回転" : "右回転");
+
+  // 両手を頭の上に上げてジャンプ
+  if (lm && lm[11].visibility > 0.5 && lm[12].visibility > 0.5) {
+    const up = lm[15].y < lm[0].y && lm[16].y < lm[0].y;
+    if (up) {
+      if (poseJumpArmed && player.onGround) { jumpWanted = true; labels.push("ジャンプ 🙌"); }
+      poseJumpArmed = false;
+    } else poseJumpArmed = true;
+  }
+
+  // 顔の上下：鼻と両耳の位置関係で判定（耳は腕の動きに影響されにくい）
+  const hv = lm && !faceHidden ? headValue(lm) : null;
+  if (hv !== null) {
+    nodSm = nodSm === null ? hv : smooth(nodSm, hv, 0.3);
+    if (nodBase === null) nodBase = nodSm;
+    const dev = nodSm - nodBase;
+    // 動きが小さいときは基準をゆっくり合わせ、ずれが溜まらないようにする
+    if (Math.abs(dev) < 0.12) nodBase = smooth(nodBase, nodSm, 0.02);
+    const d = Math.abs(dev) < 0.03 ? 0 : dev - Math.sign(dev) * 0.03;
+    pitchTarget = clamp(-d * 5, -1.4, 1.0);
+    if (Math.abs(pitchTarget) > 0.05) labels.push(pitchTarget < 0 ? "見下ろし" : "見上げ");
+  } else {
+    pitchTarget = 0;
+  }
+
+  // 距離の推定（体と両手）
+  const dBody = lm ? camDist(lm[11], lm[12], SHOULDER_M) : null;
+  if (dBody) METRICS.body = clamp(smooth(METRICS.body, dBody, 0.2), 0.6, 4);
+  const dText = [];
+  hands.forEach((h, k) => {
+    if (!h) return;
+    const d = camDist(h[0], h[9], HAND_M);
+    if (d) METRICS.hands[k] = clamp(smooth(METRICS.hands[k], d, 0.25), 0.3, 3);
+  });
+  const shownHands = [0, 1].filter((k) => hands[k]);
+  if (shownHands.length) {
+    const near = Math.min(...shownHands.map((k) => METRICS.hands[k]));
+    dText.push(`手まで約 ${Math.round(near * 100)} cm`);
+  }
+  dText.push(`体まで約 ${Math.round(METRICS.body * 100)} cm`);
+  distEl.textContent = dText.join(" / ");
+
+  // 顔の傾け：耳の線が傾くと、視点も同じ方向に傾く
+  if (lm && !faceHidden && lm[7].visibility > 0.5 && lm[8].visibility > 0.5) {
+    const ang = headRollValue(lm);
+    rollSm = rollSm === null ? ang : smooth(rollSm, ang, 0.3);
+    if (rollBase === null) rollBase = rollSm;
+    const dr = rollSm - rollBase;
+    if (Math.abs(dr) < 0.08) rollBase = smooth(rollBase, rollSm, 0.02);
+    const dz = Math.abs(dr) < 0.03 ? 0 : dr - Math.sign(dr) * 0.03;
+    rollTarget = clamp(dz * 1.0, -0.3, 0.3);
+  } else {
+    rollTarget = 0;
+  }
+
+  // 顔の左右：横を向くと、その方向へ視点が動く（映像は自分の目線のまま）
+  const hyv = lm && !faceHidden ? headYawValue(lm) : null;
+  if (hyv !== null) {
+    yawSm = yawSm === null ? hyv : smooth(yawSm, hyv, 0.3);
+    if (yawBase === null) yawBase = yawSm;
+    const dev = yawSm - yawBase;
+    if (Math.abs(dev) < 0.12) yawBase = smooth(yawBase, yawSm, 0.02);
+    const d = Math.abs(dev) < 0.05 ? 0 : dev - Math.sign(dev) * 0.05;
+    headYawTarget = clamp(d * 3.0, -1.2, 1.2);
+    if (Math.abs(headYawTarget) > 0.05) labels.push(headYawTarget < 0 ? "右を向く" : "左を向く");
+  } else {
+    headYawTarget = 0;
+  }
+
+
+  // 前進：両手首（体の点）を上下に振る。手の検出に頼らないので、手が見つからなくても動く
+  // 手がカメラに近すぎるとき（約70cm以内）は、手の揺れを移動に使わない（キーボードだけで動く）
+  const tooClose = [0, 1].some((k) => hands[k] && METRICS.hands[k] < 0.7);
+  let wave = 0, dbgA = 0, dbgR = 0;
+  const jumpPose = lm && lm[15].y < lm[0].y && lm[16].y < lm[0].y;   // 両手を頭の上に上げている間はジャンプ扱い
+  if (lm && lm[15].visibility > 0.3 && lm[16].visibility > 0.3 && !jumpPose && !tooClose) {
+    const t = performance.now();
+    armHist.push({ t, yL: lm[15].y, yR: lm[16].y });
+    while (armHist.length && t - armHist[0].t > 800) armHist.shift();
+    if (armHist.length >= 6) {
+      const amp = (key) => {
+        let mn = 1, mx = 0;
+        for (const h of armHist) { mn = Math.min(mn, h[key]); mx = Math.max(mx, h[key]); }
+        return mx - mn;
+      };
+      const rev = (key) => {
+        let n = 0, prevDir = 0;
+        for (let i = 1; i < armHist.length; i++) {
+          const d = armHist[i][key] - armHist[i - 1][key];
+          if (Math.abs(d) < 0.008) continue;
+          const dir = Math.sign(d);
+          if (prevDir && dir !== prevDir) n++;
+          prevDir = dir;
+        }
+        return n;
+      };
+      const aL = amp("yL"), aR = amp("yR");
+      const rL = rev("yL"), rR = rev("yR");
+      // 振りが大きいほうの手で判定する
+      const useL = aL >= aR;
+      const a = useL ? aL : aR, r = useL ? rL : rR;
+      dbgA = a; dbgR = r;
+      // 結構大きく、繰り返し揺らしたときだけ反応する
+      if (a > 0.06 && r >= 2) {
+        wave = clamp((a - 0.06) / 0.08 + 0.5, 0, 1);
+        if (a > 0.24 && r >= 6) wave = 2;   // かなり大きく速く揺らしたときだけダッシュ
+      }
+      if (wave > 0) lastWaveT = performance.now();
+    }
+  } else {
+    armHist = [];
+  }
+  if (tooClose || performance.now() - lastWaveT > 350) armWalkSm = 0;
+  else armWalkSm = smooth(armWalkSm, wave, wave > armWalkSm ? 0.5 : 0.15);
+  move = clamp(move + armWalkSm, -2, 2);
+  if (armWalkSm > 1.5) labels.push("ダッシュ（手を大きく速く振る）");
+  else if (armWalkSm > 0.05) labels.push("前進（手を振って歩く）");
+  if (lm) labels.push("振り" + dbgA.toFixed(3) + " 往復" + dbgR);
+
+  // しゃがみ：両肩が基準より下がったら、目の高さも下げる
+  if (lm) {
+    const my = (lm[11].y + lm[12].y) / 2;
+    if (crouchBase === null) crouchBase = my;
+    const dyc = my - crouchBase;
+    if (Math.abs(dyc) < 0.04) crouchBase = smooth(crouchBase, my, 0.01);
+    crouchGoal = dyc > 0.06 ? clamp((dyc - 0.06) * armKy, 0, 0.8) : 0;
+  } else {
+    crouchGoal = 0;
+  }
+  if (keys.ControlLeft || keys.ControlRight) crouchGoal = Math.max(crouchGoal, 0.6);
+  if (crouchGoal > 0.05) labels.push("しゃがみ");
+  if (slots.some((t) => t.obj)) labels.push("つかみ中（パーで離す）");
+  gestureEl.textContent = labels.join(" / ") || "待機中";
+  return { move, strafe, turn };
+}
+
+/* ---------------- 更新 ---------------- */
+const SPEED = 4.0, TURN_SPEED = 1.8;
+
+function update(dt, c) {
+  player.yaw += c.turn * TURN_SPEED * dt;
+
+  const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+  let mx = -sy * c.move + cy * c.strafe;
+  let mz = -cy * c.move - sy * c.strafe;
+  const len = Math.hypot(mx, mz);
+  if (len > 0.001) {
+    const spd = SPEED * Math.min(len, 2);   // 振りが大きいほど速い（最大2倍）
+    player.x += (mx / len) * spd * dt;
+    player.z += (mz / len) * spd * dt;
+  }
+
+  for (const cl of colliders) {
+    const dx = player.x - cl.x, dz = player.z - cl.z;
+    const d = Math.hypot(dx, dz), min = cl.r + 0.45;
+    if (d < min) {
+      const k = (min - d) / (d || 1);
+      player.x += dx * k;
+      player.z += dz * k;
+    }
+  }
+  resolveWalls(player, 0.5);
+  resolveDesks(player, 0.5, null, true);
+
+  if (jumpWanted && player.onGround) { player.vy = 6.5; player.onGround = false; }
+  jumpWanted = false;
+  player.vy -= 18 * dt;
+  player.y += player.vy * dt;
+  const floorEye = EYE - crouchAmt;
+  if (player.y <= floorEye) { player.y = floorEye; player.vy = 0; player.onGround = true; }
+  if (insideSchool(player.x, player.z) && player.y > WALL_H - 0.3) { player.y = WALL_H - 0.3; if (player.vy > 0) player.vy = 0; }
+
+  pitch += (pitchTarget - pitch) * Math.min(1, dt * 12);
+  crouchAmt += (crouchGoal - crouchAmt) * Math.min(1, dt * 6);
+  // 顔を大きく横に向けると、体もその方向へ向きを変える（キーボード不要）
+  const hyClamp = clamp(headYawTarget, -0.45, 0.45);
+  player.yaw += (headYawTarget - hyClamp) * 2.0 * dt;
+  headYaw += (hyClamp - headYaw) * Math.min(1, dt * 14);
+  roll += (rollTarget - roll) * Math.min(1, dt * 10);
+
+  camera.position.set(player.x, player.y, player.z);
+  camera.rotation.set(pitch + mousePitch, player.yaw + headYaw, roll);
+
+  updateAvatar(poseS, handLM?.landmarks ?? []);
+
+  for (const r of rings) r.rotation.z += r.userData.spin * dt;
+  roomUniforms.uTime.value = performance.now() / 1000;
+  roomUniforms.uCam.value.copy(camera.position);
+  roomUniforms.uRes.value.set(renderer.domElement.width, renderer.domElement.height);
+  // カメラに近い灯りだけを使う（6フレームに1回）
+  if (frameCount++ % 6 === 0) {
+    const cx = camera.position.x, cz = camera.position.z;
+    const near = panelPts
+      .map((q) => ({ q, d: (q[0] - cx) * (q[0] - cx) + (q[2] - cz) * (q[2] - cz) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, LIGHTS);
+    for (let i = 0; i < LIGHTS; i++) {
+      const q = near[i] ? near[i].q : null;
+      if (q) lightArr[i].set(q[0], q[1], q[2], q[3]);
+      else lightArr[i].set(0, -100, 0, 0);
+    }
+  }
+  updateObjects(dt);
+  updateGames(dt);
+}
+
+// 指の本数（人差し指〜小指のうち伸びている数）
+/* ---------------- 指の形 ---------------- */
+function fingerUp(h, tip, pip) {
+  const w = h[0];
+  const d = (p) => Math.hypot(p.x - w.x, p.y - w.y);
+  return d(h[tip]) > d(h[pip]) * 1.15;
+}
+function fingerCount(h) {
+  return [fingerUp(h, 8, 6), fingerUp(h, 12, 10), fingerUp(h, 16, 14), fingerUp(h, 20, 18)].filter(Boolean).length;
+}
+function fingerFolded(h, tip, pip) {
+  const w = h[0];
+  const d = (p) => Math.hypot(p.x - w.x, p.y - w.y);
+  return d(h[tip]) < d(h[pip]) * 1.0;
+}
+function isFist(h) {
+  return fingerFolded(h, 8, 6) && fingerFolded(h, 12, 10) && fingerFolded(h, 16, 14) && fingerFolded(h, 20, 18);
+}
+function isScissors(h) {
+  return fingerUp(h, 8, 6) && fingerUp(h, 12, 10) && !fingerUp(h, 16, 14) && !fingerUp(h, 20, 18);
+}
+
+// 親指と中指をつまんでいる（手の大きさに比べて指先が近い）
+function isPinch(h) {
+  const d = Math.hypot(h[4].x - h[12].x, h[4].y - h[12].y);
+  const len = Math.hypot(h[9].x - h[0].x, h[9].y - h[0].y);
+  return d < 0.35 * len && !isFist(h);
+}
+// つまんだときに引き寄せる、近くの物（3m以内・視線の先）を1つ選ぶ
+function pickNearObject() {
+  const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+  let best = null, bestScore = -Infinity;
+  for (const o of objects) {
+    if (o.held || o.pulled) continue;
+    const d = o.mesh.position.clone().sub(camera.position);
+    const dist = d.length();
+    if (dist < 0.8 || dist > 3) continue;
+    const cos = d.normalize().dot(fwd);
+    if (cos < 0.5) continue;               // 視線の先（約60度以内）だけ
+    const score = cos * 2 - dist;
+    if (score > bestScore) { bestScore = score; best = o; }
+  }
+  return best;
+}
+
+/* ---------------- 掴む・投げる（手ごとに1つずつ。両手で1つも可） ---------------- */
+function forwardDir() {
+  return new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+}
+// 手の中の位置（手が見えないときは目の前）。k は手（0＝画面の左、1＝右）
+function holdPoint(k) {
+  if (handRigs[k].group.visible) {
+    avatar.updateMatrixWorld(true);
+    return avatar.localToWorld(handVec[k][9].clone());
+  }
+  return new THREE.Vector3(player.x, player.y - 0.3, player.z).addScaledVector(forwardDir(), 0.8);
+}
+function wristPoint(k) {
+  if (handRigs[k].group.visible) {
+    avatar.updateMatrixWorld(true);
+    return avatar.localToWorld(handVec[k][0].clone());
+  }
+  return holdPoint(k);
+}
+// 手ごとの状態
+const slots = [0, 1].map(() => ({
+  obj: null, vel: new THREE.Vector3(), lastWrist: null,
+  fist: 0, open: 0, scissor: 0, pinch: 0, pull: null, lastY: null, dribble: null
+}));
+function nearestFree(p, maxD) {
+  let best = null, bd = maxD;
+  for (const o of objects) {
+    if (o.held || o.pulled) continue;
+    const d = o.mesh.position.distanceTo(p);
+    if (d < bd) { bd = d; best = o; }
+  }
+  return best;
+}
+function attach(k, o) {
+  const s = slots[k];
+  s.obj = o;
+  o.held = true;
+  o.pulled = false;
+  s.vel.set(0, 0, 0);
+  s.lastWrist = null;
+}
+// 手を離す。両手で持っている物は、もう片方の手で持ち続ける
+function releaseSlot(k, throwIt) {
+  const s = slots[k];
+  const o = s.obj;
+  if (!o) return;
+  const v = s.vel.clone();
+  const spd = v.length();
+  s.obj = null;
+  if (slots.some((t) => t.obj === o)) return;
+  o.held = false;
+  if (throwIt || spd > 1.5) {
+    // 手の動きの速さを、そのまま投げる速さにする
+    o.vel.copy(v).multiplyScalar(throwIt ? 2.4 : 2.0);
+    if (throwIt && spd < 2) { o.vel.addScaledVector(forwardDir(), 4); o.vel.y += 2; }
+    if (o.vel.length() > 14) o.vel.setLength(14);
+  } else {
+    o.vel.copy(v).multiplyScalar(0.5);
+  }
+}
+
+// キーボード（E：つかむ／離す、F：投げる）は、0番の手として動く
+function toggleGrab() {
+  if (slots[0].obj) { releaseSlot(0, false); return; }
+  const o = nearestFree(holdPoint(0), 1.8);
+  if (o) attach(0, o);
+}
+function throwHeld() { if (slots[0].obj) releaseSlot(0, true); }
+
+function updateHandGrab(dt) {
+  const hands = handLM?.landmarks ?? [];
+  const hv = [0, 1].map((k) => (hands[k] && !hands[k].stale ? hands[k] : null));
+  const pts = [null, null];
+  // 1) 手ごとの状態を更新
+  for (let k = 0; k < 2; k++) {
+    const s = slots[k], h = hv[k];
+    if (!h) {
+      s.fist = 0; s.open = 0; s.scissor = 0; s.pinch = 0; s.lastY = null;
+      if (s.pull) { s.pull.pulled = false; s.pull = null; }
+      continue;
+    }
+    pts[k] = holdPoint(k);
+    s.vy = s.lastY === null ? 0 : (pts[k].y - s.lastY) / Math.max(dt, 0.001);
+    s.lastY = pts[k].y;
+    if (isFist(h)) { s.fist++; s.open = 0; }
+    else if (fingerCount(h) >= 4) { s.open++; s.fist = 0; }
+    else { s.fist = 0; s.open = 0; }
+    s.scissor = isScissors(h) ? s.scissor + 1 : 0;
+    s.pinch = isPinch(h) ? s.pinch + 1 : 0;
+  }
+  // 2) 両手で同時にグーにしたら、両手で1つの物を持つ
+  if (!slots[0].obj && !slots[1].obj && hv[0] && hv[1] && slots[0].fist >= 3 && slots[1].fist >= 3) {
+    const mid = pts[0].clone().add(pts[1]).multiplyScalar(0.5);
+    const o = nearestFree(mid, 1.8);
+    if (o) { attach(0, o); attach(1, o); slots[0].fist = 0; slots[1].fist = 0; }
+  }
+  // 3) 手ごとの動作
+  for (let k = 0; k < 2; k++) {
+    const s = slots[k], h = hv[k];
+    if (!h) continue;
+    const p = pts[k];
+    // チョキで投げる
+    if (s.obj && s.scissor >= 3) { releaseSlot(k, true); s.scissor = 0; continue; }
+    // 手を開いて離す
+    if (s.obj && s.open >= 4) { releaseSlot(k, false); s.open = 0; continue; }
+    // バスケを手で下に強く振ると、床にぶつけてドリブル
+    if (s.obj && s.obj.sport === "basket" && s.vy < -1.5) {
+      const o = s.obj;
+      s.obj = null;
+      o.held = slots.some((t) => t.obj === o);
+      o.vel.set(0, -1.5, 0);
+      s.dribble = o;
+      s.fist = 0;
+      continue;
+    }
+    // 弾んで戻ってきたボールを、グーの手で受け取る
+    if (!s.obj && s.dribble) {
+      if (fingerCount(h) >= 4) s.dribble = null;
+      else if (isFist(h) && s.dribble.vel.y > 0 && s.dribble.mesh.position.distanceTo(p) < 0.6) {
+        attach(k, s.dribble);
+        s.dribble = null;
+        continue;
+      }
+    }
+    // 親指と中指をつまむと、近くの物を手元へ引き寄せる（手元に来たら掴む）
+    if (s.pinch >= 3 && !s.obj && !s.pull) {
+      const o = pickNearObject();
+      if (o) { s.pull = o; o.pulled = true; }
+    }
+    if (s.pull) {
+      const o = s.pull;
+      if (s.pinch === 0) { o.pulled = false; s.pull = null; }
+      else if (o.mesh.position.distanceTo(p) < 1.0) { s.pull = null; attach(k, o); }
+      else { o.mesh.position.lerp(p, 0.15); o.vel.set(0, 0, 0); }
+      continue;
+    }
+    // 片手でグーにして掴む
+    if (!s.obj && s.fist >= 3) {
+      const o = nearestFree(p, 1.8);
+      if (o) { attach(k, o); s.fist = 0; }
+    }
+  }
+}
+
+// 持っている物を、手（両手なら中央）の位置へ動かす
+function updateHeld(dt) {
+  for (let k = 0; k < 2; k++) {
+    const s = slots[k];
+    if (!s.obj) continue;
+    const wp = wristPoint(k);
+    if (s.lastWrist && dt > 0) {
+      const v = wp.clone().sub(s.lastWrist).divideScalar(Math.max(dt, 0.001));
+      if (v.length() > 14) v.setLength(14);
+      s.vel.lerp(v, 0.6);   // 手首の動きに素早く追従する
+    }
+    s.lastWrist = wp;
+  }
+  const done = new Set();
+  for (let k = 0; k < 2; k++) {
+    const o = slots[k].obj;
+    if (!o || done.has(o)) continue;
+    done.add(o);
+    const holders = [0, 1].filter((j) => slots[j].obj === o);
+    const target = new THREE.Vector3();
+    for (const j of holders) target.add(holdPoint(j));
+    target.divideScalar(holders.length);
+    o.mesh.position.lerp(target, 0.9);
+  }
+}
+
+function updateObjects(dt) {
+  updateHeld(dt);
+  for (const o of objects) {
+    if (o.held || o.pulled) continue;
+    // 速い物は小刻みに動かして、壁や机の薄い部分を突き抜けないようにする
+    const steps = Math.min(4, Math.max(1, Math.ceil((o.vel.length() * dt) / 0.04)));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      o.vel.y -= 9.8 * h;
+      o.mesh.position.addScaledVector(o.vel, h);
+      const fy = floorAt(o.mesh.position.x, o.mesh.position.z, o.mesh.position.y);
+      if (o.mesh.position.y < fy + o.r) {
+        o.mesh.position.y = fy + o.r;
+        // 本当に跳ねたときだけ速さを落とす（床に触れているだけでは転がりを止めない）
+        if (o.vel.y < -1) { o.vel.y *= -(o.bounce || 0.35); o.vel.x *= 0.8; o.vel.z *= 0.8; }
+        else o.vel.y = 0;
+      }
+      if (o.mesh.position.y <= fy + o.r + 0.01) { const f = Math.pow(o.fric || 0.5, h); o.vel.x *= f; o.vel.z *= f; }
+      if (insideSchool(o.mesh.position.x, o.mesh.position.z) && o.mesh.position.y > WALL_H - o.r) { o.mesh.position.y = WALL_H - o.r; if (o.vel.y > 0) o.vel.y *= -0.3; }
+      resolveWalls(o.mesh.position, o.r, o.vel);
+      resolveDesks(o.mesh.position, o.r, o.vel, false);
+    }
+    if (o.ball) { o.mesh.rotation.x += (o.vel.z * dt) / o.r; o.mesh.rotation.z -= (o.vel.x * dt) / o.r; }
+  }
+}
+
+/* ---------------- 手の平滑化（手ごとに場所を固定・一時的な見失いを保持） ---------------- */
+let handSlots = [null, null];   // 手ごとの前回の状態 { pts, miss }
+function smoothHandLM(list) {
+  const prev = handSlots;
+  // 手の場所は画面の位置で決める（画面の左の手＝自分の右手）
+  const assigned = [null, null];
+  const sorted = [...list].sort((a, b) => a[0].x - b[0].x);
+  if (sorted.length >= 2) { assigned[0] = sorted[0]; assigned[1] = sorted[1]; }
+  else if (sorted.length === 1) {
+    const h = sorted[0];
+    let best = -1, bd = 0.25;
+    for (let k = 0; k < 2; k++) {
+      if (!prev[k]) continue;
+      const d = Math.hypot(prev[k].pts[0].x - h[0].x, prev[k].pts[0].y - h[0].y);
+      if (d < bd) { bd = d; best = k; }
+    }
+    assigned[best >= 0 ? best : (h[0].x < 0.5 ? 0 : 1)] = h;
+  }
+  const out = new Array(2), next = [null, null];
+  const withFlag = (pts, stale) => { const arr = pts.slice(); arr.stale = stale; return arr; };
+  for (let k = 0; k < 2; k++) {
+    if (assigned[k]) {
+      const h = assigned[k];
+      const pts = prev[k]
+        ? h.map((p, i) => ({
+            x: smooth(prev[k].pts[i].x, p.x, 0.55),
+            y: smooth(prev[k].pts[i].y, p.y, 0.55),
+            z: smooth(prev[k].pts[i].z, p.z, 0.55)
+          }))
+        : h.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+      next[k] = { pts, miss: 0 };
+      out[k] = withFlag(pts, false);
+    } else if (prev[k] && prev[k].miss < 6) {
+      // 一時的に見失った手は、少しの間だけ位置を保つ（もう片方の手には影響しない）
+      next[k] = { pts: prev[k].pts, miss: prev[k].miss + 1 };
+      out[k] = withFlag(prev[k].pts, true);
+    }
+  }
+  handSlots = next;
+  return out;
+}
+
+/* ---------------- メインループ ---------------- */
+let last = performance.now();
+function frameBody(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+
+  if (detectors && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const t = performance.now();
+    poseLM = detectors.poseLandmarker.detectForVideo(video, t);
+    handLM = { landmarks: smoothHandLM(detectors.handLandmarker.detectForVideo(video, t).landmarks) };
+    updatePoseMemory(poseLM?.landmarks?.[0] ?? null);
+    updateHandGrab(dt);
+    updateFlash();
+    drawOverlay();
+  }
+
+  updateChunks();
+  update(dt, readControl(dt));
+  renderer.render(scene, camera);
+}
+function loop(now) {
+  requestAnimationFrame(loop);
+  try {
+    frameBody(now);
+  } catch (e) {
+    console.error(e);
+  }
+}
+requestAnimationFrame(loop);
+
+$("menuBtn").onclick = () => document.body.classList.toggle("show-menu");
+
+/* ---------------- 開始 ---------------- */
+$("startBtn").onclick = async () => {
+  $("start").style.display = "none";
+  statusEl.textContent = "カメラを起動中…";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 480, height: 360, facingMode: "user" }, audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    overlay.width = video.videoWidth;
+    overlay.height = video.videoHeight;
+    statusEl.textContent = "AIモデルを読み込み中…（初回は少し時間がかかります）";
+    detectors = await loadModels();
+    statusEl.textContent = "トラッキング中";
+  } catch (e) {
+    console.error(e);
+    statusEl.textContent = "カメラ/モデルを使えませんでした。キーボードで操作できます。（" + e.message + "）";
+  }
+};
+</script>
+</body>
+</html>
